@@ -133,6 +133,15 @@ export function OnboardingWizard() {
   const [checkInDay, setCheckInDay] = useState("");
   const [paceDirection, setPaceDirection] = useState("");
   const [pacePercent, setPacePercent] = useState("");
+  const [showPaceError, setShowPaceError] = useState(false);
+  // Goal pace (optional, no default): what would be saved, or why it can't be.
+  const paceCheck = ((): { pace: GoalPace | null; error: string | null } => {
+    if (paceDirection === "maintain") return { pace: { direction: "maintain" }, error: null };
+    if (paceDirection !== "loss" && paceDirection !== "gain") return { pace: null, error: null };
+    if (!pacePercent.trim()) return { pace: null, error: "Enter a % per week, or set Goal pace to Skip for now." };
+    const pace: GoalPace = { direction: paceDirection, percentPerWeek: Number(pacePercent) };
+    return { pace, error: goalPaceError(pace) };
+  })();
   const [showCelebration, setShowCelebration] = useState(false);
   const [celebrationMessage, setCelebrationMessage] = useState("");
   const safeStep = Number.isFinite(step) ? Math.min(Math.max(step, 1), STEPS) : 1;
@@ -287,19 +296,15 @@ export function OnboardingWizard() {
     prefs.push(...profile.upserts);
     if (weighInFrequency) prefs.push({ key: SCHEDULE_KEYS.weighInFrequency, value: weighInFrequency });
     if (checkInDay) prefs.push({ key: SCHEDULE_KEYS.checkInDay, value: checkInDay });
-    // Goal pace (optional, no default). Checked before anything is saved.
-    let pace: GoalPace | null = null;
-    if (paceDirection === "maintain") pace = { direction: "maintain" };
-    else if (paceDirection === "loss" || paceDirection === "gain") {
-      pace = { direction: paceDirection, percentPerWeek: Number(pacePercent) };
-      const paceProblem = goalPaceError(pace);
-      if (paceProblem) {
-        toast.error(`Goal pace: ${paceProblem}`);
-        setSubmitting(false);
-        return;
-      }
+    // Goal pace (optional, no default). Checked on page 3 too; re-checked before saving.
+    if (paceCheck.error) {
+      setShowCelebration(false);
+      setShowPaceError(true);
+      toast.error(`Goal pace: ${paceCheck.error}`);
+      setSubmitting(false);
+      return;
     }
-    if (pace) prefs.push(...goalPaceWrites(pace).upserts);
+    if (paceCheck.pace) prefs.push(...goalPaceWrites(paceCheck.pace).upserts);
 
     const normalizedPrefs = prefs
       .map((p) => ({ key: p.key.trim(), value: p.value.trim() }))
@@ -377,6 +382,11 @@ export function OnboardingWizard() {
     if (stepFrom === 3) {
       const ok = await s3.trigger();
       if (!ok) return;
+      if (paceCheck.error) {
+        setShowPaceError(true);
+        toast.error(`Goal pace: ${paceCheck.error}`);
+        return;
+      }
       const name = s1.getValues("displayName").trim() || "Athlete";
       const template =
         COACH_CELEBRATION_TEMPLATES[
@@ -938,7 +948,10 @@ export function OnboardingWizard() {
                   <select
                     className="h-10 w-full rounded-md border border-slate-300/50 bg-slate-600/90 px-3 text-sm text-white"
                     value={paceDirection}
-                    onChange={(e) => setPaceDirection(e.target.value)}
+                    onChange={(e) => {
+                      setPaceDirection(e.target.value);
+                      setShowPaceError(false);
+                    }}
                   >
                     <option value="">Skip for now</option>
                     <option value="loss">Lose weight</option>
@@ -953,8 +966,14 @@ export function OnboardingWizard() {
                       className="h-10 w-full rounded-md border border-slate-300/50 bg-slate-600/90 px-3 text-sm text-white"
                       inputMode="decimal"
                       value={pacePercent}
-                      onChange={(e) => setPacePercent(e.target.value)}
+                      onChange={(e) => {
+                        setPacePercent(e.target.value);
+                        setShowPaceError(false);
+                      }}
                     />
+                    {showPaceError && paceCheck.error ? (
+                      <span className="block text-sm text-destructive">{paceCheck.error}</span>
+                    ) : null}
                     <span className="block text-xs text-slate-200">
                       {GOAL_PACE_GUIDE[paceDirection].map((g) => `${g.label} ${g.min}–${g.max}%`).join(" · ")} (max{" "}
                       {GOAL_PACE_MAX[paceDirection]}%)
