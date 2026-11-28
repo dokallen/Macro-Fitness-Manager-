@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { localDateString } from "@/lib/coach-actions/dates";
+import { sniffFileKind } from "@/lib/workouts/file-kind";
 import type { ProgramDraft, ProgramExerciseDraft } from "@/lib/workouts/program-schema";
 
 /** Upload cap after shrinking (server limit is ~3 MB; Vercel's request limit is 4.5 MB). */
@@ -20,10 +21,62 @@ function emptyExercise(): ProgramExerciseDraft {
   return { name: "", sets: 0, repMin: 0, repMax: 0, restSeconds: null, increment: null, startWeight: null, weightUnit: "", notes: "" };
 }
 
-/** Phone photos are often 4–8 MB: redraw as JPEG, longest side 1600 px. PDFs pass through. */
-async function prepareFile(file: File): Promise<string> {
-  const raw = await readFile(file);
-  if (!file.type.startsWith("image/")) return raw;
+/** Most text the parse route accepts (pasted + extracted). */
+const MAX_TEXT_CHARS = 20_000;
+/** Don't even open files far bigger than any plan. */
+const MAX_TEXT_FILE_BYTES = 1024 * 1024;
+const MAX_DOCX_BYTES = 15 * 1024 * 1024;
+
+/**
+ * Word → plain text that keeps tables readable: each table row on one line,
+ * cells separated by " | " (plans are usually Exercise | Sets | Reps | Rest).
+ */
+function docxHtmlToText(html: string): string {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const lines: string[] = [];
+  const walk = (el: Element) => {
+    for (const child of Array.from(el.children)) {
+      if (child.tagName === "TABLE") {
+        for (const row of Array.from(child.querySelectorAll("tr"))) {
+          const cells = Array.from(row.querySelectorAll("td, th")).map((c) => (c.textContent ?? "").replace(/\s+/g, " ").trim());
+          if (cells.some(Boolean)) lines.push(cells.join(" | "));
+        }
+        lines.push("");
+      } else if (/^(P|H[1-6]|LI)$/.test(child.tagName)) {
+        const t = (child.textContent ?? "").replace(/\s+/g, " ").trim();
+        if (t) lines.push(child.tagName === "LI" ? `- ${t}` : t);
+      } else walk(child);
+    }
+  };
+  walk(doc.body);
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/**
+ * Turn the chosen file into what the Coach can read, by what it really is
+ * (phones often give files no extension): photos are shrunk to a JPEG ≤1600 px,
+ * PDFs pass through, Word (.docx) and text files become text.
+ */
+async function prepareFile(file: File): Promise<{ file: string } | { text: string } | { error: string }> {
+  const kind = sniffFileKind(new Uint8Array(await file.slice(0, 16).arrayBuffer()), file.name);
+  if (kind.kind === "unsupported") return { error: kind.message };
+  if (kind.kind === "text") {
+    if (file.size > MAX_TEXT_FILE_BYTES) return { error: "That file is too long. Paste just the workout part." };
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    // Byte-order mark tells UTF-16 (Windows "Unicode" text) from UTF-8.
+    const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8";
+    return { text: new TextDecoder(encoding).decode(bytes).trim() };
+  }
+  if (kind.kind === "docx") {
+    if (file.size > MAX_DOCX_BYTES) return { error: "That Word file is too big. Save it as a PDF or paste the workout part." };
+    const mammoth = await import("mammoth");
+    const { value: html } = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
+    const text = docxHtmlToText(html);
+    return text ? { text } : { error: "That Word file has no text we can read. Try a PDF or a screenshot." };
+  }
+  // Re-label with the real type (the browser's label may be wrong or empty).
+  const raw = (await readFile(file)).replace(/^data:[^;,]*;/, `data:${kind.kind === "pdf" ? "application/pdf" : kind.mediaType};`);
+  if (kind.kind === "pdf") return { file: raw };
   const img = new Image();
   await new Promise<void>((res, rej) => {
     img.onload = () => res();
@@ -35,12 +88,12 @@ async function prepareFile(file: File): Promise<string> {
   canvas.width = Math.round(img.width * scale);
   canvas.height = Math.round(img.height * scale);
   const ctx = canvas.getContext("2d");
-  if (!ctx) return raw;
+  if (!ctx) return { file: raw };
   // JPEG has no transparency: white behind, so dark text on a clear PNG stays readable.
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.85);
+  return { file: canvas.toDataURL("image/jpeg", 0.85) };
 }
 
 /** Approximate bytes of a base64 data URL. */
@@ -74,30 +127,42 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
 
   async function read() {
     if (!text.trim() && !file) {
-      toast.error(mode === "upload" ? "Add a photo/PDF or paste your plan." : "Describe what you want.");
+      toast.error(mode === "upload" ? "Add a file or paste your plan." : "Describe what you want.");
       return;
     }
     setBusy(true);
     try {
       let data: string | null = null;
+      let allText = text.trim();
       if (file) {
+        let prepared: Awaited<ReturnType<typeof prepareFile>>;
         try {
-          data = await prepareFile(file);
+          prepared = await prepareFile(file);
         } catch {
-          toast.error("Couldn't open that file. Try a JPG, PNG or PDF.");
+          toast.error("Couldn't open that file. Try a photo, PDF, Word (.docx) or text file.");
           return;
         }
-        if (dataUrlBytes(data) > MAX_UPLOAD_BYTES) {
+        if ("error" in prepared) {
+          toast.error(prepared.error);
+          return;
+        }
+        if ("text" in prepared) allText = [prepared.text, allText].filter(Boolean).join("\n\n");
+        else data = prepared.file;
+        if (data && dataUrlBytes(data) > MAX_UPLOAD_BYTES) {
           toast.error("That file is over 3 MB. Try a screenshot or a smaller PDF.");
           return;
         }
+      }
+      if (allText.length > MAX_TEXT_CHARS) {
+        toast.error("That plan is too long to read at once. Paste just the workout part.");
+        return;
       }
       const res = await fetch("/api/workout-program/parse", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           mode,
-          ...(text.trim() ? { text: text.trim() } : {}),
+          ...(allText ? { text: allText } : {}),
           ...(data ? { file: data } : {}),
         }),
       });
@@ -205,12 +270,12 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
             <input
               ref={fileRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
+              accept="image/*,application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.txt,.md,.csv,text/plain"
               hidden
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />
             <Button type="button" size="sm" variant="outline" onClick={() => fileRef.current?.click()}>
-              {file ? `📎 ${file.name}` : "Choose photo, screenshot or PDF"}
+              {file ? `📎 ${file.name}` : "Choose a photo, screenshot, PDF, Word or text file"}
             </Button>
             <textarea
               className="min-h-24 w-full rounded-md border border-border bg-transparent p-2 text-sm text-foreground"
