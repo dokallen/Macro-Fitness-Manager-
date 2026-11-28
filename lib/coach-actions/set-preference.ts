@@ -11,10 +11,11 @@ import { CoachActionError, type CoachActionDef } from "@/lib/coach-actions/types
  * - weekday: "Sunday".."Saturday" (MealPlanRotationClient)
  * - time: "HH:MM", 24-hour (Settings time inputs)
  * - boolean: "true" / "false" (Settings toggles)
+ * - daysPerWeek: "1".."7" (Settings > Workout Streak)
  * Never allowed: push_subscription, notification_last_sent_*, notification_timezone,
  * body_metric_keys, progress_metric_keys, meal_plan_needs_rotation, macro targets.
  */
-type Kind = "text" | "weekday" | "time" | "boolean" | "frequency";
+type Kind = "text" | "weekday" | "time" | "boolean" | "frequency" | "daysPerWeek";
 
 export const COACH_SETTABLE_PREFERENCES: Record<string, { label: string; kind: Kind }> = {
   goal: { label: "goal", kind: "text" },
@@ -32,6 +33,7 @@ export const COACH_SETTABLE_PREFERENCES: Record<string, { label: string; kind: K
   check_in_day: { label: "check-in day", kind: "weekday" },
   check_in_reminder: { label: "check-in push reminder", kind: "boolean" },
   check_in_calories_key: { label: "target used as calories in check-ins", kind: "text" },
+  profile_workout_days_per_week: { label: "weekly workout goal (days)", kind: "daysPerWeek" },
 };
 
 export const WEEKDAYS = [
@@ -72,6 +74,11 @@ export function normalizePreferenceValue(
       const f = WEIGH_IN_FREQUENCIES.find((x) => x === text.toLowerCase());
       return f ? { value: f } : { error: "Use daily, weekly or biweekly" };
     }
+    case "daysPerWeek": {
+      if (!text) return { value: "" };
+      const n = Number(text);
+      return Number.isInteger(n) && n >= 1 && n <= 7 ? { value: String(n) } : { error: "Use a whole number of days from 1 to 7" };
+    }
     case "boolean": {
       const t = text.toLowerCase();
       if (t === "true" || t === "false") return { value: t };
@@ -102,7 +109,7 @@ export const setPreference: CoachActionDef<typeof setPreferenceSchema> = {
   description: `Propose changing one of the user's settings. Allowed keys: ${Object.entries(
     COACH_SETTABLE_PREFERENCES
   )
-    .map(([k, r]) => `${k} (${r.kind === "time" ? "HH:MM" : r.kind === "weekday" ? "weekday name, or empty to clear" : r.kind === "frequency" ? "daily, weekly or biweekly, or empty to clear" : r.kind === "boolean" ? "true/false" : "text"})`)
+    .map(([k, r]) => `${k} (${r.kind === "time" ? "HH:MM" : r.kind === "weekday" ? "weekday name, or empty to clear" : r.kind === "frequency" ? "daily, weekly or biweekly, or empty to clear" : r.kind === "boolean" ? "true/false" : r.kind === "daysPerWeek" ? "1-7, or empty to clear" : "text"})`)
     .join(", ")}. The user must tap Apply before anything changes.`,
   schema: setPreferenceSchema,
   summarize: ({ key, value }) => {

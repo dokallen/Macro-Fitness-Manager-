@@ -16,6 +16,7 @@ import {
   calculatedTargetsProposal,
   loadCoachDataContext,
 } from "@/lib/coaching/coach-context";
+import { loadWorkoutCoachContext } from "@/lib/workouts/coach-context";
 import {
   assistantTextForClaude,
   COACH_TOOLS_SYSTEM_NOTE,
@@ -791,24 +792,30 @@ export async function POST(req: Request) {
       fromCookie ||
       "drdata";
 
-    // The user's numbers (Phase 2.7). If they can't be loaded, the Coach still answers.
-    let coachData: Awaited<ReturnType<typeof loadCoachDataContext>> | null = null;
-    try {
-      const clientTz =
-        bodyObj && typeof (bodyObj as Record<string, unknown>).timeZone === "string"
-          ? String((bodyObj as Record<string, unknown>).timeZone)
-          : null;
-      coachData = await loadCoachDataContext(supabase, user.id, new Date(), prefs ?? [], clientTz);
-    } catch (e) {
-      console.error("[coach-chat] data context", e);
-    }
+    // The user's numbers (Phase 2.7) and training (Phase 3), loaded together.
+    // If either can't be loaded, the Coach still answers.
+    const clientTz =
+      bodyObj && typeof (bodyObj as Record<string, unknown>).timeZone === "string"
+        ? String((bodyObj as Record<string, unknown>).timeZone)
+        : null;
+    const [coachData, workoutText] = await Promise.all([
+      loadCoachDataContext(supabase, user.id, new Date(), prefs ?? [], clientTz).catch((e) => {
+        console.error("[coach-chat] data context", e);
+        return null;
+      }),
+      loadWorkoutCoachContext(supabase, user.id, new Date(), prefs ?? [], clientTz).catch((e) => {
+        console.error("[coach-chat] workout context", e);
+        return "";
+      }),
+    ]);
 
     const system =
       buildCoachSystemPromptFromPreferences(prefs ?? [], coachId) +
       COACH_TOOLS_SYSTEM_NOTE +
       COACH_TARGET_RULES +
       coachDateContext(new Date(), prefs ?? []) +
-      (coachData ? `\n${coachData.text}` : COACH_TARGETS_UNAVAILABLE);
+      (coachData ? `\n${coachData.text}` : COACH_TARGETS_UNAVAILABLE) +
+      (workoutText ? `\n\n${workoutText}` : "");
 
     let rowId: string | null = existingConvId;
     let messagesArr: ConvMsg[] = [];
