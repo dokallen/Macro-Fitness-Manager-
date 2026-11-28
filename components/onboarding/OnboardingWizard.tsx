@@ -34,15 +34,6 @@ import {
 import { ONBOARDING_STEP2_DEFAULTS } from "@/lib/onboarding/step2-defaults";
 import { HEIGHT_CM, HEIGHT_FEET, HEIGHT_INCHES, heightText } from "@/lib/onboarding/height";
 import { parseBodyMetricDefs } from "@/lib/metrics/tracked";
-import { GOAL_PACE_GUIDE, GOAL_PACE_MAX } from "@/lib/coaching/constants";
-import { goalPaceError, goalPaceWrites, type GoalPace } from "@/lib/coaching/goal-pace";
-import {
-  SCHEDULE_KEYS,
-  WEEKDAY_NAMES,
-  WEIGH_IN_FREQUENCIES,
-  WEIGH_IN_FREQUENCY_LABELS,
-  WEIGH_IN_RECOMMENDATION,
-} from "@/lib/coaching/schedule";
 import { placeFirstWeighIn } from "@/lib/metrics/weight";
 import {
   PROFILE_KEYS,
@@ -93,7 +84,7 @@ type Step2 = {
 };
 type Step3 = { selectedMetrics: string[]; customMetric?: string };
 
-const STEPS = 3;
+const STEPS = 4;
 const QUICK_TRACK_OPTIONS = [
   "Weight",
   "Body fat %",
@@ -111,14 +102,6 @@ const TRACK_ICONS: Record<string, typeof Target> = {
   "Strength gains": Dumbbell,
   "Sleep quality": Brain,
 };
-const COACH_CELEBRATION_TEMPLATES = [
-  "Coach has your back, {name}. Time to get to work.",
-  "Coach sees your potential, {name}. Let's chase it.",
-  "{name}, your journey begins today. Coach is with you every step.",
-  "No more waiting, {name}. Your transformation starts right now.",
-  "Ready, {name}? Coach is. Let's get after it.",
-  "{name}, this is your launch point. Coach is in your corner.",
-] as const;
 
 function FieldError({ message }: { message?: string }) {
   return message ? <p className="text-sm text-destructive">{message}</p> : null;
@@ -128,22 +111,6 @@ export function OnboardingWizard() {
   const router = useRouter();
   const [step, setStep] = useState(1);
   const [submitting, setSubmitting] = useState(false);
-  // Optional weigh-in / check-in schedule (Phase 2.6). Empty means skipped: no default.
-  const [weighInFrequency, setWeighInFrequency] = useState("");
-  const [checkInDay, setCheckInDay] = useState("");
-  const [paceDirection, setPaceDirection] = useState("");
-  const [pacePercent, setPacePercent] = useState("");
-  const [showPaceError, setShowPaceError] = useState(false);
-  // Goal pace (optional, no default): what would be saved, or why it can't be.
-  const paceCheck = ((): { pace: GoalPace | null; error: string | null } => {
-    if (paceDirection === "maintain") return { pace: { direction: "maintain" }, error: null };
-    if (paceDirection !== "loss" && paceDirection !== "gain") return { pace: null, error: null };
-    if (!pacePercent.trim()) return { pace: null, error: "Enter a % per week, or set Goal pace to Skip for now." };
-    const pace: GoalPace = { direction: paceDirection, percentPerWeek: Number(pacePercent) };
-    return { pace, error: goalPaceError(pace) };
-  })();
-  const [showCelebration, setShowCelebration] = useState(false);
-  const [celebrationMessage, setCelebrationMessage] = useState("");
   const safeStep = Number.isFinite(step) ? Math.min(Math.max(step, 1), STEPS) : 1;
 
   const s1 = useForm<Step1>({
@@ -179,6 +146,8 @@ export function OnboardingWizard() {
       shouldValidate: Boolean(s2.formState.errors.height),
     });
   }
+
+  const goalUnit = s2.watch("currentWeightUnit");
 
   const s3 = useForm<Step3>({
     resolver: zodResolver(onboardingStep3Schema),
@@ -221,8 +190,6 @@ export function OnboardingWizard() {
     // Runs once on mount; s2 is stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const metricCount =
-    s3.watch("selectedMetrics").length + (s3.watch("customMetric")?.trim() ? 1 : 0);
 
   async function persistAll() {
     setSubmitting(true);
@@ -291,20 +258,9 @@ export function OnboardingWizard() {
       biologicalSex: v2.biologicalSex,
       activityLevel: v2.activityLevel,
       goalWeight: v2.goalWeight,
-      goalWeightUnit: v2.goalWeightUnit,
+      goalWeightUnit: v2.currentWeightUnit,
     });
     prefs.push(...profile.upserts);
-    if (weighInFrequency) prefs.push({ key: SCHEDULE_KEYS.weighInFrequency, value: weighInFrequency });
-    if (checkInDay) prefs.push({ key: SCHEDULE_KEYS.checkInDay, value: checkInDay });
-    // Goal pace (optional, no default). Checked on page 3 too; re-checked before saving.
-    if (paceCheck.error) {
-      setShowCelebration(false);
-      setShowPaceError(true);
-      toast.error(`Goal pace: ${paceCheck.error}`);
-      setSubmitting(false);
-      return;
-    }
-    if (paceCheck.pace) prefs.push(...goalPaceWrites(paceCheck.pace).upserts);
 
     const normalizedPrefs = prefs
       .map((p) => ({ key: p.key.trim(), value: p.value.trim() }))
@@ -374,28 +330,36 @@ export function OnboardingWizard() {
     setSubmitting(false);
   }
 
+  const finishingRef = useRef(false);
+
   async function nextFrom(stepFrom: number) {
     if (stepFrom === 2) {
-      const ok = await s2.trigger();
-      if (!ok) return;
+      // Weights share one unit (chosen with current weight).
+      const ok = await s2.trigger(["currentWeight", "currentWeightUnit", "goalWeight", "height"]);
+      if (!ok || heightProblem) return;
     }
     if (stepFrom === 3) {
-      const ok = await s3.trigger();
+      const ok = await s2.trigger(["biologicalSex", "activityLevel", "birthYear"]);
       if (!ok) return;
-      if (paceCheck.error) {
-        setShowPaceError(true);
-        toast.error(`Goal pace: ${paceCheck.error}`);
-        return;
+    }
+    if (stepFrom === 4) {
+      if (finishingRef.current) return;
+      finishingRef.current = true;
+      try {
+        if (!(await s3.trigger())) return;
+        s2.setValue("goalWeightUnit", s2.getValues("currentWeightUnit"));
+        if (!(await s2.trigger())) {
+          // A problem on an earlier screen (e.g. a saved birthday that loaded late): go show it.
+          const errs = Object.keys(s2.formState.errors);
+          const screen3 = ["biologicalSex", "activityLevel", "birthYear", "birthMonth", "birthDay"];
+          setStep(errs.length && errs.every((k) => screen3.includes(k)) ? 3 : errs.some((k) => k !== "coachNote") ? 2 : 4);
+          toast.error("Please check the highlighted answer.");
+          return;
+        }
+        await persistAll();
+      } finally {
+        finishingRef.current = false;
       }
-      const name = s1.getValues("displayName").trim() || "Athlete";
-      const template =
-        COACH_CELEBRATION_TEMPLATES[
-          Math.floor(Math.random() * COACH_CELEBRATION_TEMPLATES.length)
-        ];
-      setCelebrationMessage(
-        template.replaceAll("{name}", name)
-      );
-      setShowCelebration(true);
       return;
     }
     setStep((s) => Math.min(STEPS, s + 1));
@@ -403,51 +367,6 @@ export function OnboardingWizard() {
 
   function back() {
     setStep((s) => Math.max(1, s - 1));
-  }
-
-  if (showCelebration) {
-    const name = s1.watch("displayName") || "Athlete";
-
-    return (
-      <div className="relative mx-auto flex min-h-[calc(100dvh-2rem)] w-full max-w-lg shrink-0 flex-col items-center justify-center overflow-hidden rounded-2xl border border-blue-500/30 bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 px-6 py-10 text-center shadow-2xl">
-        <div className="pointer-events-none absolute inset-0">
-          {Array.from({ length: 18 }).map((_, i) => (
-            <span
-              key={i}
-              className="absolute size-2 rounded-full opacity-80 animate-ping"
-              style={{
-                left: `${(i * 17) % 100}%`,
-                top: `${(i * 29) % 100}%`,
-                background: i % 2 === 0 ? "#22d3ee" : "#f472b6",
-                animationDelay: `${(i % 6) * 180}ms`,
-                animationDuration: "1300ms",
-              }}
-            />
-          ))}
-        </div>
-
-        <div className="relative space-y-4">
-          <h2 className="bg-gradient-to-r from-sky-300 via-blue-300 to-emerald-300 bg-clip-text text-4xl font-extrabold text-transparent">
-            You&apos;re Ready!
-          </h2>
-          <p className="text-sm text-slate-200">
-            {celebrationMessage ||
-              `${name}, you're set up. Let's launch your dashboard.`}
-          </p>
-          <Button
-            type="button"
-            className="h-12 w-full rounded-xl bg-gradient-to-r from-slate-800 via-blue-700 to-cyan-600 text-base font-semibold text-white shadow-lg hover:opacity-95"
-            onClick={persistAll}
-            disabled={submitting}
-          >
-            {submitting ? "Preparing your app…" : "Start My Journey"}
-          </Button>
-          <Button type="button" variant="ghost" onClick={() => setShowCelebration(false)}>
-            Back to edit
-          </Button>
-        </div>
-      </div>
-    );
   }
 
   return (
@@ -531,7 +450,7 @@ export function OnboardingWizard() {
           </form>
         ) : null}
 
-        {safeStep === 2 ? (
+        {safeStep === 2 || safeStep === 3 ? (
           <div className="space-y-5">
             <div className="flex items-center gap-3 rounded-xl border border-blue-400/30 bg-gradient-to-r from-sky-500/15 to-slate-700/40 p-4">
               <div className="rounded-full bg-slate-900 p-3">
@@ -540,15 +459,17 @@ export function OnboardingWizard() {
               <div>
                   <p className="text-xs uppercase tracking-wider text-sky-300">AI Coach</p>
                 <p className="text-sm text-slate-100">
-                  Tell me where you&apos;re starting.
+                  {safeStep === 2 ? "Where you're starting, and where you're headed." : "A little about you."}
                 </p>
               </div>
             </div>
             <p className="text-sm text-slate-100">
-              A few quick questions. Macro targets and workout plans come later:
-              set them yourself or ask me any time.
+              {safeStep === 2
+                ? "Your weight shows on Home and becomes your first weigh-in."
+                : "Helps me give advice that fits you. Goals, pace and workout plans come later with me."}
             </p>
             <div className="grid gap-4 rounded-2xl border border-slate-300/25 bg-slate-700/75 p-4 shadow-sm sm:grid-cols-2">
+              {safeStep === 2 ? (
               <div className="space-y-2">
                 <Label>Current weight</Label>
                 <div className="flex gap-2">
@@ -565,7 +486,7 @@ export function OnboardingWizard() {
                       onChange: (e: React.ChangeEvent<HTMLSelectElement>) => {
                         const unit = e.target.value;
                         if (unit !== "lbs" && unit !== "kg") return;
-                        // Goal weight uses the same unit (still changeable).
+                        // Goal weight always uses the same unit.
                         s2.setValue("goalWeightUnit", unit, {
                           shouldValidate: Boolean(s2.formState.errors.goalWeightUnit),
                         });
@@ -579,11 +500,14 @@ export function OnboardingWizard() {
                     <option value="kg">kg</option>
                   </select>
                 </div>
+                <p className="text-xs text-slate-200">Goal weight uses the same unit.</p>
                 <FieldError message={s2.formState.errors.currentWeight?.message} />
                 <FieldError message={s2.formState.errors.currentWeightUnit?.message} />
               </div>
+              ) : null}
+              {safeStep === 2 ? (
               <div className="space-y-2">
-                <Label>Goal weight</Label>
+                <Label>Goal weight{goalUnit ? ` (${goalUnit})` : ""}</Label>
                 <div className="flex gap-2">
                   <Input
                     type="number"
@@ -592,18 +516,11 @@ export function OnboardingWizard() {
                     className="border-slate-300/50 bg-slate-600/90 text-white placeholder:text-slate-200"
                     {...s2.register("goalWeight", { valueAsNumber: true })}
                   />
-                  <select
-                    className="h-10 rounded-md border border-slate-300/50 bg-slate-600/90 px-3 text-sm text-white"
-                    {...s2.register("goalWeightUnit")}
-                  >
-                    <option value="">Unit</option>
-                    <option value="lbs">lbs</option>
-                    <option value="kg">kg</option>
-                  </select>
                 </div>
                 <FieldError message={s2.formState.errors.goalWeight?.message} />
-                <FieldError message={s2.formState.errors.goalWeightUnit?.message} />
               </div>
+              ) : null}
+              {safeStep === 3 ? (
               <div className="space-y-2">
                 <Label>Date of birth (optional)</Label>
                 <div className="flex gap-2">
@@ -650,6 +567,8 @@ export function OnboardingWizard() {
                 </p>
                 <FieldError message={s2.formState.errors.birthYear?.message} />
               </div>
+              ) : null}
+              {safeStep === 2 ? (
               <div className="space-y-2">
                 <Label>Height</Label>
                 <input type="hidden" {...s2.register("height")} />
@@ -713,6 +632,8 @@ export function OnboardingWizard() {
                 </button>
                 <FieldError message={heightProblem ?? s2.formState.errors.height?.message} />
               </div>
+              ) : null}
+              {safeStep === 3 ? (
               <div className="space-y-2">
                 <Label>Biological sex</Label>
                 <div className="flex gap-2">
@@ -746,6 +667,8 @@ export function OnboardingWizard() {
                 </div>
                 <FieldError message={s2.formState.errors.biologicalSex?.message} />
               </div>
+              ) : null}
+              {safeStep === 3 ? (
               <div className="space-y-2">
                 <Label>Activity level</Label>
                 <div className="grid grid-cols-1 gap-2">
@@ -813,28 +736,18 @@ export function OnboardingWizard() {
                 </div>
                 <FieldError message={s2.formState.errors.activityLevel?.message} />
               </div>
-            </div>
-            <div className="space-y-2 rounded-2xl border border-slate-300/25 bg-slate-700/75 p-4 shadow-sm">
-              <Label htmlFor="coachNote">Anything the Coach should know? (optional)</Label>
-              <textarea
-                id="coachNote"
-                className="min-h-[88px] w-full rounded-md border border-slate-300/60 bg-slate-600/90 px-3 py-2 text-sm text-white placeholder:text-slate-200"
-                placeholder="Goals in your words, injuries, schedule, foods you avoid…"
-                maxLength={500}
-                {...s2.register("coachNote")}
-              />
-              <FieldError message={s2.formState.errors.coachNote?.message} />
+              ) : null}
             </div>
             <StepNav
               showBack
               onBack={back}
-              onNext={() => nextFrom(2)}
+              onNext={() => nextFrom(safeStep)}
               nextLabel="Next"
             />
           </div>
         ) : null}
 
-        {safeStep === 3 ? (
+        {safeStep === 4 ? (
           <div className="space-y-4">
             <div className="space-y-1">
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-300">
@@ -844,9 +757,8 @@ export function OnboardingWizard() {
                 What do you want to track?
               </h2>
               <p className="text-sm text-slate-100">
-                Help us build your progress dashboard. We&apos;ll track these metrics over time
-                so you can see how far you&apos;ve come. You can always add or remove these
-                later inside the app.
+                These show on your Log page. Weight is always tracked. Add or remove any
+                of these later.
               </p>
             </div>
 
@@ -909,110 +821,23 @@ export function OnboardingWizard() {
               </p>
             ) : null}
 
-            <div className="space-y-3 rounded-xl border border-slate-300/25 bg-slate-700/75 p-4">
-              <p className="text-sm font-semibold">Weigh-ins &amp; weekly check-in (optional)</p>
-              <p className="text-xs text-slate-200">{WEIGH_IN_RECOMMENDATION} You can skip this and set it later in Settings.</p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="space-y-1 text-sm">
-                  <span>Weigh-in frequency</span>
-                  <select
-                    className="h-10 w-full rounded-md border border-slate-300/50 bg-slate-600/90 px-3 text-sm text-white"
-                    value={weighInFrequency}
-                    onChange={(e) => setWeighInFrequency(e.target.value)}
-                  >
-                    <option value="">Skip for now</option>
-                    {WEIGH_IN_FREQUENCIES.map((f) => (
-                      <option key={f} value={f}>
-                        {WEIGH_IN_FREQUENCY_LABELS[f]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="space-y-1 text-sm">
-                  <span>Check-in day</span>
-                  <select
-                    className="h-10 w-full rounded-md border border-slate-300/50 bg-slate-600/90 px-3 text-sm text-white"
-                    value={checkInDay}
-                    onChange={(e) => setCheckInDay(e.target.value)}
-                  >
-                    <option value="">Skip for now</option>
-                    {WEEKDAY_NAMES.map((d) => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="space-y-1 text-sm">
-                  <span>Goal pace</span>
-                  <select
-                    className="h-10 w-full rounded-md border border-slate-300/50 bg-slate-600/90 px-3 text-sm text-white"
-                    value={paceDirection}
-                    onChange={(e) => {
-                      setPaceDirection(e.target.value);
-                      setShowPaceError(false);
-                    }}
-                  >
-                    <option value="">Skip for now</option>
-                    <option value="loss">Lose weight</option>
-                    <option value="gain">Gain weight</option>
-                    <option value="maintain">Maintain</option>
-                  </select>
-                </label>
-                {paceDirection === "loss" || paceDirection === "gain" ? (
-                  <label className="space-y-1 text-sm">
-                    <span>% of body weight per week</span>
-                    <input
-                      className="h-10 w-full rounded-md border border-slate-300/50 bg-slate-600/90 px-3 text-sm text-white"
-                      inputMode="decimal"
-                      value={pacePercent}
-                      onChange={(e) => {
-                        setPacePercent(e.target.value);
-                        setShowPaceError(false);
-                      }}
-                    />
-                    {showPaceError && paceCheck.error ? (
-                      <span className="block text-sm text-destructive">{paceCheck.error}</span>
-                    ) : null}
-                    <span className="block text-xs text-slate-200">
-                      {GOAL_PACE_GUIDE[paceDirection].map((g) => `${g.label} ${g.min}–${g.max}%`).join(" · ")} (max{" "}
-                      {GOAL_PACE_MAX[paceDirection]}%)
-                    </span>
-                  </label>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-300/25 bg-slate-700/75 p-4">
-              <p className="mb-3 text-sm font-semibold">Dashboard preview</p>
-              <div className="grid grid-cols-3 gap-3">
-                {[
-                  { label: "Habits", value: Math.min(95, 20 + metricCount * 12), color: "#22d3ee" },
-                  { label: "Recovery", value: Math.min(90, 25 + metricCount * 10), color: "#a78bfa" },
-                  { label: "Performance", value: Math.min(92, 18 + metricCount * 13), color: "#f472b6" },
-                ].map((ring) => (
-                  <div key={ring.label} className="text-center">
-                    <div
-                      className="mx-auto grid size-16 place-items-center rounded-full text-xs font-semibold"
-                      style={{
-                        background: `conic-gradient(${ring.color} ${ring.value}%, rgba(255,255,255,0.12) ${ring.value}% 100%)`,
-                      }}
-                    >
-                      <span className="grid size-11 place-items-center rounded-full bg-slate-950">
-                        {ring.value}%
-                      </span>
-                    </div>
-                    <p className="mt-2 text-[11px] text-slate-200">{ring.label}</p>
-                  </div>
-                ))}
-              </div>
+            <div className="space-y-2 rounded-2xl border border-slate-300/25 bg-slate-700/75 p-4 shadow-sm">
+              <Label htmlFor="coachNote">Anything the Coach should know? (optional)</Label>
+              <textarea
+                id="coachNote"
+                className="min-h-[88px] w-full rounded-md border border-slate-300/60 bg-slate-600/90 px-3 py-2 text-sm text-white placeholder:text-slate-200"
+                placeholder="Goals in your words, injuries, schedule, foods you avoid…"
+                maxLength={500}
+                {...s2.register("coachNote")}
+              />
+              <FieldError message={s2.formState.errors.coachNote?.message} />
             </div>
 
             <StepNav
               showBack
               onBack={back}
-              onNext={() => nextFrom(3)}
-              nextLabel="Finish"
+              onNext={() => nextFrom(4)}
+              nextLabel={submitting ? "Saving…" : "Finish"}
               nextDisabled={submitting}
             />
           </div>

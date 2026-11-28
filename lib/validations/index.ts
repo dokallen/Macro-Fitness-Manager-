@@ -86,14 +86,7 @@ export const onboardingStep3Schema = z
     selectedMetrics: z.array(z.string()),
     customMetric: z.string().optional(),
   })
-  .refine(
-    (data) =>
-      data.selectedMetrics.length > 0 || (data.customMetric ?? "").trim().length > 0,
-    {
-      message: "Pick at least one option or add something else.",
-      path: ["selectedMetrics"],
-    }
-  )
+  // Nothing required: weight is always tracked (onboarding adds it).
   .refine(
     (data) =>
       data.selectedMetrics.every((metric) => typeof metric === "string" && metric.trim().length > 0),

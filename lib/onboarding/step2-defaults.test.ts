@@ -46,9 +46,9 @@ describe("onboarding step 2 defaults", () => {
       "utf8"
     );
     expect(source).toContain("defaultValues: ONBOARDING_STEP2_DEFAULTS");
-    // Both unit selects start on an empty option; without it the browser would
-    // silently select "lbs".
-    expect(source.match(/<option value="">Unit<\/option>/g)).toHaveLength(2);
+    // The one unit select (goal weight shares it) starts on an empty option;
+    // without it the browser would silently select "lbs".
+    expect(source.match(/<option value="">Unit<\/option>/g)).toHaveLength(1);
     // The removed fake profile must not come back inline.
     expect(source).not.toMatch(/currentWeight:\s*\d/);
     expect(source).not.toMatch(/age:\s*\d/);

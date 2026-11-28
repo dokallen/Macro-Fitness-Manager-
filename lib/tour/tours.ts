@@ -13,7 +13,7 @@ export const TOURS: Record<string, Tour> = {
     label: "Home",
     steps: [
       { target: "home-stats", title: "Your numbers", text: "Weight, distance to goal, your weekly workout streak and macro streak, at a glance." },
-      { target: "home-macros", title: "Today's macros", text: "How today's food stacks up against your targets. No targets yet? Tap the link to set them." },
+      { target: "home-macros", title: "Today's macros", text: "How today's food stacks up against your targets. No targets yet? Tap Set your goals and I'll walk you through it." },
       { target: "home-trophy", title: "Progress", text: "Your logs and achievements live here." },
       { target: "home-menu", title: "Menu", text: "Settings, recipes, your profile and more." },
       { target: "coach-fab", title: "That's me", text: "Tap me any time to ask questions, log food, or change your targets. I never change anything until you tap Apply." },

@@ -7,7 +7,7 @@ import {
 } from "@/lib/coach-chat-context";
 import { randomUUID } from "node:crypto";
 
-import { coachDateContext } from "@/lib/coach-actions/dates";
+import { coachDateContext, userTimeZone } from "@/lib/coach-actions/dates";
 import {
   CALCULATED_TARGETS_TOOL,
   GET_CALCULATED_TARGETS_TOOL,
@@ -17,6 +17,8 @@ import {
   loadCoachDataContext,
 } from "@/lib/coaching/coach-context";
 import { loadWorkoutCoachContext } from "@/lib/workouts/coach-context";
+import { loadGoalSetupContext } from "@/lib/coaching/goal-setup";
+import { validTimeZone } from "@/lib/coaching/check-in";
 import {
   assistantTextForClaude,
   COACH_TOOLS_SYSTEM_NOTE,
@@ -798,13 +800,19 @@ export async function POST(req: Request) {
       bodyObj && typeof (bodyObj as Record<string, unknown>).timeZone === "string"
         ? String((bodyObj as Record<string, unknown>).timeZone)
         : null;
-    const [coachData, workoutText] = await Promise.all([
+    const goalTz = validTimeZone(clientTz) ?? userTimeZone(prefs ?? []);
+    const [coachData, workoutText, goalText] = await Promise.all([
       loadCoachDataContext(supabase, user.id, new Date(), prefs ?? [], clientTz).catch((e) => {
         console.error("[coach-chat] data context", e);
         return null;
       }),
       loadWorkoutCoachContext(supabase, user.id, new Date(), prefs ?? [], clientTz).catch((e) => {
         console.error("[coach-chat] workout context", e);
+        return "";
+      }),
+      // Goal walkthrough (Phase 3.10): status + pace choices computed in code.
+      loadGoalSetupContext(supabase, user.id, new Date(), prefs ?? [], goalTz).catch((e) => {
+        console.error("[coach-chat] goal setup context", e);
         return "";
       }),
     ]);
@@ -815,7 +823,8 @@ export async function POST(req: Request) {
       COACH_TARGET_RULES +
       coachDateContext(new Date(), prefs ?? []) +
       (coachData ? `\n${coachData.text}` : COACH_TARGETS_UNAVAILABLE) +
-      (workoutText ? `\n\n${workoutText}` : "");
+      (workoutText ? `\n\n${workoutText}` : "") +
+      (goalText ? `\n\n${goalText}` : "");
 
     let rowId: string | null = existingConvId;
     let messagesArr: ConvMsg[] = [];

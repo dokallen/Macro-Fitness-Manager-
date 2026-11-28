@@ -274,20 +274,32 @@ export function HomeDashboardClient({
       </div>
 
       {macroTargets.length === 0 ? (
-        <p
-          className="shrink-0 font-body"
+        // No targets yet: the Coach walks the user through goals (Phase 3.10).
+        <div
+          className="flex shrink-0 items-stretch gap-2 font-body"
           data-tour="home-macros"
-          style={{
-            fontSize: 11,
-            color: "var(--text3)",
-            textAlign: "center",
-            padding: "2px 16px 4px",
-          }}
+          style={{ padding: "2px 16px 4px" }}
         >
-          <Link href="/settings#targets" style={{ textDecoration: "underline" }}>
-            Set up your macro targets
+          {/* Compact: Home doesn't scroll, so this stays one card high. */}
+          <button
+            type="button"
+            className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-left"
+            onClick={() =>
+              window.dispatchEvent(
+                new CustomEvent("mf-open-coach-fab", { detail: { draft: "Walk me through setting my goals." } })
+              )
+            }
+          >
+            <span className="block text-sm font-semibold text-[var(--text)]">🎯 Set your goals with Coach</span>
+            <span className="block truncate text-[11px] text-[var(--text3)]">Pace, weigh-ins, workouts, macros · ~2 min</span>
+          </button>
+          <Link
+            href="/settings#targets"
+            className="flex items-center rounded-xl border border-[var(--border)] px-2 text-[11px] text-[var(--text3)]"
+          >
+            Set myself
           </Link>
-        </p>
+        </div>
       ) : (
         <div
           className="shrink-0 font-body"
