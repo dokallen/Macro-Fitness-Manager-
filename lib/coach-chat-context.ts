@@ -154,7 +154,8 @@ export function isHiddenFromCoachPrompt(key: string): boolean {
     key.startsWith("notification_last_sent_") ||
     key === "weigh_in_snoozed_date" ||
     /^check_in_\d{4}-\d{2}-\d{2}$/.test(key) ||
-    key.startsWith("profile_")
+    key.startsWith("profile_") ||
+    key.startsWith("tour_")
   );
 }
 

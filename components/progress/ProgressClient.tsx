@@ -285,7 +285,7 @@ export function ProgressClient({ userId }: { userId: string }) {
         subtitle="Log entries and review trends for each tracked metric."
       />
 
-      <section className="macro-card">
+      <section className="macro-card" data-tour="progress-entry">
         <h2 className="section-label">Log entry</h2>
         <form onSubmit={onSubmit} className="mt-4 space-y-3">
           <div className="space-y-1">
@@ -339,7 +339,7 @@ export function ProgressClient({ userId }: { userId: string }) {
         </form>
       </section>
 
-      <section className="space-y-3">
+      <section className="space-y-3" data-tour="progress-metrics">
         <h2 className="section-label">Your metrics</h2>
         <ul className="grid gap-4">
           {metricKeys.map((key, idx) => {

@@ -20,7 +20,7 @@ export function WorkoutModes({ classic }: { classic: ReactNode }) {
   );
   return (
     <div>
-      <div role="tablist" className="mx-4 mt-3 flex gap-1 rounded-lg border border-border p-1">
+      <div role="tablist" data-tour="workout-tabs" className="mx-4 mt-3 flex gap-1 rounded-lg border border-border p-1">
         {tab("program", "My program")}
         {tab("classic", "Free log")}
       </div>

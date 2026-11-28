@@ -7,6 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { CoachFabPanel } from "@/components/home/CoachFabPanel";
 import { SideDrawerProvider } from "@/components/layout/SideDrawer";
 import { PushNotificationClient } from "@/components/notifications/PushNotificationClient";
+import { CoachTour } from "@/components/tour/CoachTour";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 
 const NAV = [
@@ -81,6 +82,7 @@ export default function AppGroupLayout({
       </main>
       <nav
         className="bnav"
+        data-tour="nav"
         style={{
           paddingBottom: "max(20px, env(safe-area-inset-bottom))",
         }}
@@ -101,6 +103,7 @@ export default function AppGroupLayout({
         })}
       </nav>
       {userId ? <CoachFabPanel /> : null}
+      {userId ? <CoachTour userId={userId} /> : null}
     </div>
     </SideDrawerProvider>
   );

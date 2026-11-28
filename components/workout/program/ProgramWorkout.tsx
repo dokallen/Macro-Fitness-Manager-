@@ -318,7 +318,7 @@ export function ProgramWorkout() {
 
   return (
     <div className="space-y-3 p-4">
-      <div className="supp-card space-y-1">
+      <div className="supp-card space-y-1" data-tour="workout-program">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold tracking-wide text-foreground">{program.name}</h2>
           <Button type="button" size="sm" variant="ghost" onClick={() => setReplacing(true)}>

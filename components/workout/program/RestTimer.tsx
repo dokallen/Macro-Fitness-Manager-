@@ -53,7 +53,7 @@ export function RestTimer({ startSignal, seconds }: { startSignal: number; secon
   const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
   return (
-    <div className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm" role="timer" aria-live="polite">
+    <div data-tour="rest-timer" className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm" role="timer" aria-live="polite">
       <span className="text-muted-foreground">Rest</span>
       <span className={`font-mono text-lg ${left === 0 ? "text-[var(--accent)]" : "text-foreground"}`}>
         {left === null ? (length ? fmt(length) : "—") : left === 0 ? "Go!" : fmt(left)}

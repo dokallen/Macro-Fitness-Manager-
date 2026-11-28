@@ -640,7 +640,7 @@ export function CardioClient({ userId }: { userId: string }) {
         subtitle="Start a timed session or log manually with optional custom metrics."
       />
 
-      <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+      <section data-tour="cardio-live" className="rounded-2xl border border-border bg-card p-4 shadow-sm">
         <h2 className="section-label">Live session</h2>
         <p className="mt-2 text-xs font-sans text-muted-foreground">
           Start the timer, then stop when you&apos;re done. Duration is saved
@@ -799,7 +799,7 @@ export function CardioClient({ userId }: { userId: string }) {
         ) : null}
       </section>
 
-      <section
+      <section data-tour="cardio-manual"
         className={`rounded-2xl border border-border bg-card p-4 shadow-sm ${
           manualLocked ? "opacity-60" : ""
         }`}
@@ -958,7 +958,7 @@ export function CardioClient({ userId }: { userId: string }) {
         </form>
       </section>
 
-      <section className="space-y-3">
+      <section data-tour="cardio-history" className="space-y-3">
         <h2 className="section-label">History</h2>
         {sessions.length === 0 ? (
           <div

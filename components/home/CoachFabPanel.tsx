@@ -16,6 +16,8 @@ export function CoachFabPanel() {
   const [userId, setUserId] = useState<string | null>(null);
   const [showChooser, setShowChooser] = useState(false);
   const [, setCoachRevision] = useState(0);
+  // A question to pre-fill (from the help whistle); the user still taps send.
+  const [draftSeed, setDraftSeed] = useState<{ text: string; n: number } | null>(null);
   const bumpCoach = useCallback(() => {
     setCoachRevision((n) => n + 1);
   }, []);
@@ -33,7 +35,12 @@ export function CoachFabPanel() {
   }, []);
 
   useEffect(() => {
-    const onOpen = () => {
+    const onOpen = (e: Event) => {
+      const draft = (e as CustomEvent<{ draft?: string } | undefined>).detail?.draft;
+      if (typeof draft === "string" && draft.trim()) {
+        setShowChooser(false);
+        setDraftSeed((s) => ({ text: draft, n: (s?.n ?? 0) + 1 }));
+      }
       setOpen(true);
     };
     window.addEventListener("mf-open-coach-fab", onOpen);
@@ -49,6 +56,7 @@ export function CoachFabPanel() {
       <button
         type="button"
         className="coach-fab"
+        data-tour="coach-fab"
         style={{
           bottom: "calc(90px + env(safe-area-inset-bottom, 0px))",
           right: 18,
@@ -157,6 +165,8 @@ export function CoachFabPanel() {
               userId={userId}
               embedded
               currentPath={pathname}
+              draftSeed={draftSeed}
+              onDraftSeedUsed={() => setDraftSeed(null)}
               sidebarOpen={convSidebarOpen}
               onSidebarOpenChange={setConvSidebarOpen}
             />

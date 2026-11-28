@@ -190,7 +190,7 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
 
   if (!draft) {
     return (
-      <div className="supp-card space-y-3" style={{ margin: 16 }}>
+      <div className="supp-card space-y-3" style={{ margin: 16 }} data-tour="workout-program">
         <h2 className="text-sm font-semibold tracking-wide text-foreground">{replacing ? "REPLACE PROGRAM" : "SET UP YOUR PROGRAM"}</h2>
         <div className="flex gap-2">
           <Button type="button" size="sm" variant={mode === "upload" ? "default" : "outline"} onClick={() => setMode("upload")}>
@@ -235,7 +235,7 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
   }
 
   return (
-    <div className="supp-card space-y-3" style={{ margin: 16 }}>
+    <div className="supp-card space-y-3" style={{ margin: 16 }} data-tour="workout-program">
       <h2 className="text-sm font-semibold tracking-wide text-foreground">REVIEW YOUR PROGRAM</h2>
       <input className={input} aria-label="Program name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
       {draft.progressionNote ? <p className="text-xs text-muted-foreground">{draft.progressionNote}</p> : null}

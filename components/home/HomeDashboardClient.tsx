@@ -221,6 +221,7 @@ export function HomeDashboardClient({
           <div className="flex shrink-0 gap-1">
             <Link
               href="/progress"
+              data-tour="home-trophy"
               className="flex size-8 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-sm sm:size-9"
               aria-label="Achievements"
             >
@@ -230,6 +231,7 @@ export function HomeDashboardClient({
               type="button"
               className="flex size-8 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-sm text-[var(--text)] sm:size-9"
               aria-label="Open menu"
+              data-tour="home-menu"
               onClick={() => openDrawer()}
             >
               ☰
@@ -240,6 +242,7 @@ export function HomeDashboardClient({
 
       <section
         className="stats-row shrink-0"
+        data-tour="home-stats"
         style={{ gap: 6, padding: "0 16px 8px" }}
       >
         {(
@@ -273,6 +276,7 @@ export function HomeDashboardClient({
       {macroTargets.length === 0 ? (
         <p
           className="shrink-0 font-body"
+          data-tour="home-macros"
           style={{
             fontSize: 11,
             color: "var(--text3)",
@@ -287,6 +291,7 @@ export function HomeDashboardClient({
       ) : (
         <div
           className="shrink-0 font-body"
+          data-tour="home-macros"
           style={{ padding: "0 16px 4px" }}
           aria-label="Today's macro progress"
         >

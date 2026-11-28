@@ -1995,6 +1995,7 @@ export function MealsClient({
         className="flex gap-1 rounded-2xl border border-border bg-card p-1"
         role="tablist"
         aria-label="Meals sections"
+        data-tour="meals-tabs"
       >
         {tabs.map((t) => (
           <button

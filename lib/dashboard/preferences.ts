@@ -43,6 +43,8 @@ export const NON_MACRO_PREFERENCE_KEY_PREFIXES = [
   "profile_",
   "weigh_in_",
   "check_in_",
+  // Coach walkthrough flags (Phase 3.9).
+  "tour_",
 ] as const;
 
 export function isNonMacroPreferenceKey(key: string): boolean {

@@ -193,6 +193,10 @@ type Props = {
   onSidebarOpenChange?: (open: boolean) => void;
   /** Optional: notify parent when active conversation id changes */
   onConversationIdChange?: (id: string | null) => void;
+  /** Pre-fill the message box (e.g. from the help whistle). `n` changes per request. */
+  draftSeed?: { text: string; n: number } | null;
+  /** Called once the seed is in the box, so it isn't applied again on remount. */
+  onDraftSeedUsed?: () => void;
 };
 
 export function CoachClient({
@@ -202,6 +206,8 @@ export function CoachClient({
   sidebarOpen: sidebarOpenControlled,
   onSidebarOpenChange,
   onConversationIdChange,
+  draftSeed,
+  onDraftSeedUsed,
 }: Props) {
   const pathname = usePathname() ?? "/";
   const currentPath = currentPathProp ?? pathname;
@@ -217,6 +223,16 @@ export function CoachClient({
   const [messages, setMessages] = useState<CoachMessageRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState("");
+  useEffect(() => {
+    if (!draftSeed?.text) return;
+    // Never overwrite what the user already typed: add the question after it.
+    setDraft((prev) =>
+      prev.includes(draftSeed.text) ? prev : prev.trim() ? `${prev.trimEnd()}\n${draftSeed.text}` : draftSeed.text
+    );
+    onDraftSeedUsed?.();
+    // Only when a new seed arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftSeed]);
   const draftRef = useRef("");
   const [sending, setSending] = useState(false);
   const [pendingImage, setPendingImage] = useState<string | null>(null);
