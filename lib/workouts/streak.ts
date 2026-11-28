@@ -50,3 +50,10 @@ export function weeklyStreak(workoutDays: readonly string[], goal: number, today
   }
   return { goal, thisWeek, thisWeekDone: thisWeek >= goal, streakWeeks: streak };
 }
+
+/** "This week 2/4 · 3-week streak 🔥" */
+export function streakLine(s: WeeklyStreak): string {
+  const week = `This week ${s.thisWeek}/${s.goal}${s.thisWeekDone ? " ✓" : ""}`;
+  const streak = s.streakWeeks ? ` · ${s.streakWeeks}-week streak${s.streakWeeks >= 2 ? " 🔥" : ""}` : "";
+  return week + streak;
+}

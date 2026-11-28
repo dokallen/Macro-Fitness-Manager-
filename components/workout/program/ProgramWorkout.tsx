@@ -7,10 +7,12 @@ import { Button } from "@/components/ui/button";
 import { ExerciseVideoLink } from "@/components/workout/program/ExerciseVideo";
 import { ProgramSetup } from "@/components/workout/program/ProgramSetup";
 import { RestTimer } from "@/components/workout/program/RestTimer";
+import { WeeklyGoalPicker } from "@/components/workout/program/WeeklyGoal";
 import { localDateString } from "@/lib/coach-actions/dates";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { suggestNext } from "@/lib/workouts/progression";
 import { buildRecords, recordFor } from "@/lib/workouts/records";
+import { readWeeklyGoal, streakLine, weeklyStreak, WORKOUT_GOAL_KEY } from "@/lib/workouts/streak";
 import { allSets, lastTimeSets, nextTrainingPosition, type HistoryRow } from "@/lib/workouts/today";
 
 type Program = {
@@ -75,6 +77,8 @@ export function ProgramWorkout() {
   const [rest, setRest] = useState<{ signal: number; seconds: number | null }>({ signal: 0, seconds: null });
   const [busy, setBusy] = useState(false);
   const [replacing, setReplacing] = useState(false);
+  const [goal, setGoal] = useState<number | null>(null);
+  const [workoutDays, setWorkoutDays] = useState<string[]>([]);
   const sessionPromise = useRef<Promise<string | null> | null>(null);
 
   const load = useCallback(async () => {
@@ -86,6 +90,12 @@ export function ProgramWorkout() {
       } = await supabase.auth.getUser();
       if (!user) return;
       setUserId(user.id);
+      const { data: goalRows } = await supabase
+        .from("user_preferences")
+        .select("key, value")
+        .eq("user_id", user.id)
+        .eq("key", WORKOUT_GOAL_KEY);
+      setGoal(readWeeklyGoal(goalRows ?? []));
       const { data: prog } = await supabase
         .from("workout_programs")
         .select("id, name, start_date, length_weeks, progression_note")
@@ -122,6 +132,7 @@ export function ProgramWorkout() {
         .order("logged_at", { ascending: false })
         .limit(HISTORY_SESSIONS);
       const ss = sessions ?? [];
+      const todayYmd = localDateString(new Date(), tz());
       const rows: HistoryRow[] = [];
       for (const s of ss) {
         for (const w of s.workout_sets ?? []) {
@@ -140,10 +151,17 @@ export function ProgramWorkout() {
 
       const dayIds = new Set(ds.map((d) => d.id));
       const lastProgramSession = ss.find((s) => s.program_day_id && dayIds.has(s.program_day_id));
-      const today = localDateString(new Date(), tz());
+      const today = todayYmd;
       const lastDay = lastProgramSession ? ds.find((d) => d.id === lastProgramSession.program_day_id) : undefined;
 
-      if (lastProgramSession && lastDay && localDateString(new Date(lastProgramSession.logged_at), tz()) === today) {
+      const resuming = Boolean(
+        lastProgramSession && lastDay && localDateString(new Date(lastProgramSession.logged_at), tz()) === today
+      );
+      // Streak days, minus the session being resumed (today counts via todaySessionId).
+      setWorkoutDays(
+        ss.filter((s) => !(resuming && s.id === lastProgramSession!.id)).map((s) => localDateString(new Date(s.logged_at), tz()))
+      );
+      if (resuming && lastProgramSession && lastDay) {
         // Resume today's workout.
         setTodaySessionId(lastProgramSession.id);
         // Saved sets have only a name: match each to the first card of that name on the day.
@@ -295,6 +313,8 @@ export function ProgramWorkout() {
   const week = Math.max(1, Math.floor(daysBetween(program.start_date, today) / 7) + 1);
   const finished = programFinished(program);
   const started = todaySets.length > 0;
+  // Today counts as soon as a set is logged.
+  const streakDays = todaySessionId ? [...workoutDays, today] : workoutDays;
 
   return (
     <div className="space-y-3 p-4">
@@ -326,6 +346,13 @@ export function ProgramWorkout() {
           </select>
         </label>
         {day?.focus ? <p className="text-xs text-muted-foreground">{day.focus}</p> : null}
+        {userId ? (
+          goal === null ? (
+            <WeeklyGoalPicker userId={userId} goal={goal} onChange={setGoal} />
+          ) : (
+            <p className="text-xs text-foreground">{streakLine(weeklyStreak(streakDays, goal, today))}</p>
+          )
+        ) : null}
       </div>
 
       <RestTimer startSignal={rest.signal} seconds={rest.seconds} />

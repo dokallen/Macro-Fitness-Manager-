@@ -258,7 +258,7 @@ export function HomeDashboardClient({
             <div className="sl" style={{ fontSize: 9, letterSpacing: 1 }}>
               {s.label}
             </div>
-            <div className="sv" style={{ fontSize: 18, letterSpacing: 1 }}>
+            <div className="sv" style={{ fontSize: 18, letterSpacing: 1, whiteSpace: "nowrap" }}>
               {s.value}
             </div>
           </div>

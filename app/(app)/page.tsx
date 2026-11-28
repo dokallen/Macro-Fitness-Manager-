@@ -5,8 +5,9 @@ import { HomeDashboardClient } from "@/components/home/HomeDashboardClient";
 import type { HomeDashboardStats } from "@/components/home/HomeDashboardClient";
 import { homeWeight, weightMetricNames, type HomeWeight } from "@/lib/dashboard/home-weight";
 import { extractMacroTargets } from "@/lib/dashboard/preferences";
-import { parseTrainingDaysPerWeek } from "@/lib/dashboard/workout-schedule";
+import { localDateString, userTimeZone } from "@/lib/coach-actions/dates";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { readWeeklyGoal, weeklyStreak } from "@/lib/workouts/streak";
 
 function getIsoWeek(d: Date): number {
   const utc = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
@@ -16,49 +17,6 @@ function getIsoWeek(d: Date): number {
   return Math.ceil(((+utc - +y0) / 86400000 + 1) / 7);
 }
 
-/** Local-calendar Monday 00:00 week bucket key (YYYY-MM-DD). */
-function mondayWeekKeyLocal(d: Date): string {
-  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  const dow = x.getDay();
-  const offsetFromMonday = dow === 0 ? -6 : 1 - dow;
-  x.setDate(x.getDate() + offsetFromMonday);
-  const y = x.getFullYear();
-  const m = String(x.getMonth() + 1).padStart(2, "0");
-  const day = String(x.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-/**
- * Consecutive Monday–Sunday weeks (local) with at least `minSessionsPerWeek`
- * workouts. Current week can be incomplete and is skipped if under target.
- */
-function computeConsecutiveWorkoutWeekStreak(
-  loggedAtIsoStrings: string[],
-  minSessionsPerWeek: number
-): number {
-  const weekCounts = new Map<string, number>();
-  for (const iso of loggedAtIsoStrings) {
-    const d = new Date(iso);
-    if (!Number.isFinite(d.getTime())) continue;
-    const k = mondayWeekKeyLocal(d);
-    weekCounts.set(k, (weekCounts.get(k) ?? 0) + 1);
-  }
-  let streak = 0;
-  for (let w = 0; w < 104; w++) {
-    const probe = new Date();
-    probe.setHours(0, 0, 0, 0);
-    const dow = probe.getDay();
-    const offset = dow === 0 ? -6 : 1 - dow;
-    probe.setDate(probe.getDate() + offset - 7 * w);
-    const key = mondayWeekKeyLocal(probe);
-    const c = weekCounts.get(key) ?? 0;
-    if (w === 0 && c < minSessionsPerWeek) continue;
-    if (c >= minSessionsPerWeek) streak += 1;
-    else break;
-  }
-  return streak;
-}
-
 function buildHomeStats(
   prefMap: Record<string, string>,
   workoutLoggedAtList: string[],
@@ -66,16 +24,14 @@ function buildHomeStats(
 ): HomeDashboardStats {
   const programStart = prefMap.program_start?.trim() || null;
   const fmt = (n: number | null) => (n === null ? "—" : n % 1 === 0 ? String(n) : n.toFixed(1));
-  const freqRaw = prefMap.recommended_workout_frequency?.trim() ?? "";
-  const minSessionsPerWeek = freqRaw
-    ? parseTrainingDaysPerWeek(freqRaw)
-    : 1;
-  const wkStreak = computeConsecutiveWorkoutWeekStreak(
-    workoutLoggedAtList,
-    minSessionsPerWeek
-  );
+  // Phase 3: weeks that hit the user's own days-per-week goal (no default).
+  const prefs = Object.entries(prefMap).map(([key, value]) => ({ key, value }));
+  const goal = readWeeklyGoal(prefs);
+  const tz = userTimeZone(prefs);
+  const days = workoutLoggedAtList.map((iso) => localDateString(new Date(iso), tz));
+  const s = goal === null ? null : weeklyStreak(days, goal, localDateString(new Date(), tz));
   const workoutStreak =
-    wkStreak >= 2 ? `${wkStreak} 🔥` : String(wkStreak);
+    s === null ? "Set goal" : `${s.streakWeeks}${s.streakWeeks >= 2 ? " 🔥" : ""} · ${s.thisWeek}/${s.goal}`;
   return {
     weekNumber: getIsoWeek(new Date()),
     programStart,
@@ -132,7 +88,10 @@ export default async function HomePage() {
   const { data: workoutRows } = await supabase
     .from("workout_sessions")
     .select("logged_at")
-    .eq("user_id", user.id);
+    .eq("user_id", user.id)
+    // Newest first, so a row cap only ever drops the oldest sessions.
+    .order("logged_at", { ascending: false })
+    .limit(1000);
 
   const prefMap = Object.fromEntries(
     (prefRows ?? []).map((p) => [p.key, p.value] as const)

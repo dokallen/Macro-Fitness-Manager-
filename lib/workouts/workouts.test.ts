@@ -165,3 +165,13 @@ describe("today's day and last time", () => {
     expect(allSets(h, "Barbell Squat", "today")).toHaveLength(3);
   });
 });
+
+import { streakLine } from "@/lib/workouts/streak";
+
+describe("streak line", () => {
+  it("shows this week against the goal and the streak", () => {
+    expect(streakLine({ goal: 4, thisWeek: 2, thisWeekDone: false, streakWeeks: 0 })).toBe("This week 2/4");
+    expect(streakLine({ goal: 4, thisWeek: 4, thisWeekDone: true, streakWeeks: 1 })).toBe("This week 4/4 ✓ · 1-week streak");
+    expect(streakLine({ goal: 3, thisWeek: 1, thisWeekDone: false, streakWeeks: 5 })).toBe("This week 1/3 · 5-week streak 🔥");
+  });
+});

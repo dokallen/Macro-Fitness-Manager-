@@ -5,6 +5,7 @@ import { SubpageHeader } from "@/components/layout/SubpageHeader";
 import { CheckInSection } from "@/components/settings/CheckInSection";
 import { MacroTargetsSection } from "@/components/settings/MacroTargetsSection";
 import { ProfileSection } from "@/components/settings/ProfileSection";
+import { WorkoutGoalSection } from "@/components/settings/WorkoutGoalSection";
 import { SettingsClient } from "@/components/settings/SettingsClient";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
@@ -47,6 +48,7 @@ export default async function SettingsPage() {
       <div className="px-4">
         <MacroTargetsSection />
         <ProfileSection userId={user.id} />
+        <WorkoutGoalSection userId={user.id} />
         <CheckInSection userId={user.id} />
         <SettingsClient userId={user.id} />
       </div>
