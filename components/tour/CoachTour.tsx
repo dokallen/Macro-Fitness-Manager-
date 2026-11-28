@@ -62,6 +62,9 @@ function scrollParentLocked(el: HTMLElement): boolean {
   return false;
 }
 
+/** Where the user is typing: tour keys and focus leave these alone. */
+const TYPING_SELECTOR = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
+
 const reducedMotion = () =>
   typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 
@@ -127,7 +130,15 @@ export function CoachTour({ userId }: { userId: string }) {
   // tour once its first target has rendered (or after a short wait).
   useEffect(() => {
     setMenu(false);
-    setActive((a) => (a && a.tour.page === pageKey ? a : null));
+    setActive((a) => {
+      if (a && a.tour.page !== pageKey) {
+        // Left mid-tour: count it as seen so it doesn't pop up again (the whistle replays it).
+        void saveFlags([tourSeenKey(a.tour.page)]);
+        setFlags((f) => new Set([...Array.from(f ?? []), tourSeenKey(a.tour.page)]));
+        return null;
+      }
+      return a;
+    });
     if (hidden || !flags || !pageKey || flags.has(tourSeenKey(pageKey))) return;
     const tour = TOURS[pageKey]!;
     const firstTarget = tour.steps[0]?.target;
@@ -180,7 +191,11 @@ export function CoachTour({ userId }: { userId: string }) {
     };
     window.addEventListener("scroll", onMove, true);
     window.addEventListener("resize", onMove);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(onMove) : null;
+    ro?.observe(document.body);
+    if (el) ro?.observe(el);
     return () => {
+      ro?.disconnect();
       clearTimeout(timer);
       cancelAnimationFrame(raf);
       window.removeEventListener("scroll", onMove, true);
@@ -197,7 +212,8 @@ export function CoachTour({ userId }: { userId: string }) {
 
   // Keyboard focus moves to Next/Done on each step.
   useEffect(() => {
-    if (active) nextRef.current?.focus();
+    const typing = document.activeElement?.matches?.(TYPING_SELECTOR);
+    if (active && !typing) nextRef.current?.focus({ preventScroll: true });
   }, [active]);
 
   const saveFlags = useCallback(
@@ -243,7 +259,8 @@ export function CoachTour({ userId }: { userId: string }) {
   useEffect(() => {
     if (!active && !menu) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if ((e.target as HTMLElement | null)?.matches?.(TYPING_SELECTOR)) return;
       if (active) end();
       else setMenu(false);
     };
@@ -374,7 +391,13 @@ export function CoachTour({ userId }: { userId: string }) {
       ) : null}
 
       {active && step ? (
-        <div role="dialog" aria-modal="true" aria-label={`${active.tour.label} tour`} style={{ position: "fixed", inset: 0, zIndex: 600 }}>
+        // Non-blocking: the page stays usable (tap, type, scroll) while the tips show.
+        // Only the tip box takes taps.
+        <div
+          role="dialog"
+          aria-label={`${active.tour.label} tour`}
+          style={{ position: "fixed", inset: 0, zIndex: 600, pointerEvents: "none" }}
+        >
           {rect ? (
             <div
               aria-hidden
@@ -385,14 +408,14 @@ export function CoachTour({ userId }: { userId: string }) {
                 width: rect.width + 12,
                 height: rect.height + 12,
                 borderRadius: 12,
-                boxShadow: "0 0 0 9999px rgba(0,0,0,0.62)",
+                boxShadow: "0 0 0 9999px rgba(0,0,0,0.45)",
                 border: "2px solid var(--accent, #3b82f6)",
                 transition: reducedMotion() ? undefined : "all 250ms ease",
                 pointerEvents: "none",
               }}
             />
           ) : (
-            <div aria-hidden style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.62)" }} />
+            <div aria-hidden style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", pointerEvents: "none" }} />
           )}
           <div
             ref={bubbleRef}
@@ -403,6 +426,7 @@ export function CoachTour({ userId }: { userId: string }) {
               top: bubbleTop,
               maxHeight: vh - 2 * MARGIN,
               overflowY: "auto",
+              pointerEvents: "auto",
             }}
             className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-2xl"
           >

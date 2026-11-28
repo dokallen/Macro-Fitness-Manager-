@@ -3,6 +3,8 @@
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
+import { DIAL_CENTER, dialPoint } from "@/lib/home/dial";
+
 const DIAL_BTNS = [
   { icon: "📅", label: "TODAY", screen: "/meals" },
   { icon: "🏋🏾", label: "WORKOUT", screen: "/workout" },
@@ -12,7 +14,7 @@ const DIAL_BTNS = [
 ] as const;
 
 const DR = 95;
-const DC = 140;
+const DC = DIAL_CENTER;
 const N = DIAL_BTNS.length;
 const STEP_DEG = 360 / N;
 
@@ -139,22 +141,23 @@ export function HomeSpinDial() {
     let lastY = 0;
     let triggered = false;
     let startBtnIdx = -1;
+    let turned = 0;
+    // "Slide to center" only after the finger has been out on the ring, so a
+    // spin that starts on a button's inner edge or drifts a little doesn't navigate.
+    let wasOutside = false;
+    const CENTER_ZONE = 65;
     const vbuf: { v: number; t: number }[] = [];
 
+    // Home shrinks the dial on small screens (CSS scale), so measure against
+    // its real on-screen center and size, not the unscaled 280px layout.
     function angle(x: number, y: number): number {
-      const r = dialEl.getBoundingClientRect();
-      return (
-        (Math.atan2(y - r.top - DC, x - r.left - DC) * 180) / Math.PI
-      );
+      return dialPoint(dialEl.getBoundingClientRect(), x, y).angle;
     }
     function cdist(x: number, y: number): number {
-      const r = dialEl.getBoundingClientRect();
-      return Math.hypot(x - r.left - DC, y - r.top - DC);
+      return dialPoint(dialEl.getBoundingClientRect(), x, y).dist;
     }
     function nearestBtn(x: number, y: number): number {
-      const r = dialEl.getBoundingClientRect();
-      const lx = x - r.left;
-      const ly = y - r.top;
+      const { lx, ly } = dialPoint(dialEl.getBoundingClientRect(), x, y);
       let best = -1;
       let bd = 999;
       for (let i = 0; i < N; i++) {
@@ -179,6 +182,8 @@ export function HomeSpinDial() {
       startA = angle(x, y);
       lastA = startA;
       startRot = dialRotRef.current;
+      turned = 0;
+      wasOutside = false;
       isDrag = true;
       totalPx = 0;
       dialVelRef.current = 0;
@@ -202,12 +207,16 @@ export function HomeSpinDial() {
       lastA = cur;
       vbuf.push({ v: d, t: now });
       while (vbuf.length && vbuf[0].t < now - 80) vbuf.shift();
-      dialRotRef.current = startRot + (cur - startA);
+      // Add up each small (unwrapped) step so crossing ±180° never jumps a turn.
+      turned += d;
+      dialRotRef.current = startRot + turned;
       renderDial();
       const ed = cdist(x, y);
       const dot = dialEl.querySelector<HTMLElement>(".dial-center-dot");
-      if (dot) dot.classList.toggle("lit", ed < 80);
-      if (ed < 80 && totalPx > 15) {
+      if (ed >= CENTER_ZONE + 15) wasOutside = true;
+      const inCenter = wasOutside && ed < CENTER_ZONE;
+      if (dot) dot.classList.toggle("lit", inCenter);
+      if (inCenter && totalPx > 15) {
         triggered = true;
         isDrag = false;
         if (dot) dot.classList.remove("lit");
@@ -231,7 +240,7 @@ export function HomeSpinDial() {
         if (best >= 0) router.push(DIAL_BTNS[best].screen);
         return;
       }
-      if (endDist < 80) {
+      if (wasOutside && endDist < CENTER_ZONE) {
         const targetIdx =
           startBtnIdx >= 0 ? startBtnIdx : dialActive(dialRotRef.current);
         animDial(dialSnap(dialRotRef.current), () =>
