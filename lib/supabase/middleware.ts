@@ -7,6 +7,8 @@ const PUBLIC_PATHS = new Set([
   "/signup",
   "/forgot-password",
   "/reset-password",
+  // Email confirmation link (exchanges its code for a session).
+  "/auth/callback",
 ]);
 const GUEST_COOKIE = "macrofit_guest";
 
@@ -115,7 +117,7 @@ export async function updateSession(request: NextRequest) {
     return supabaseResponse;
   }
 
-  if (pathname === "/reset-password") {
+  if (pathname === "/reset-password" || pathname === "/auth/callback") {
     return supabaseResponse;
   }
 

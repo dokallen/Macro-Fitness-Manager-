@@ -118,6 +118,38 @@ export function OnboardingWizard() {
     defaultValues: { displayName: "" },
   });
 
+  // A name given at sign-up isn't asked again (change it later in Settings).
+  // Until we know, show nothing rather than flash the name screen.
+  const [nameKnown, setNameKnown] = useState<boolean | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const supabase = createBrowserSupabaseClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      const { data } = user
+        ? await supabase.from("users").select("display_name").eq("id", user.id).maybeSingle()
+        : { data: null };
+      if (cancelled) return;
+      const name = (data?.display_name ?? "").trim();
+      if (name) {
+        s1.setValue("displayName", name);
+        setStep((st) => (st === 1 ? 2 : st));
+      }
+      setNameKnown(Boolean(name));
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Once, on open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  /** First screen shown, and how many screens the user sees. */
+  const firstStep = nameKnown ? 2 : 1;
+  const shownSteps = STEPS - firstStep + 1;
+  const shownStep = safeStep - firstStep + 1;
+
   const s2 = useForm<Step2>({
     resolver: zodResolver(onboardingStep2Schema),
     // Step 2 validates with trigger(), never handleSubmit, so the default onSubmit
@@ -368,7 +400,11 @@ export function OnboardingWizard() {
   }
 
   function back() {
-    setStep((s) => Math.max(1, s - 1));
+    setStep((s) => Math.max(firstStep, s - 1));
+  }
+
+  if (nameKnown === null) {
+    return <p className="p-6 text-center text-sm text-slate-300">Loading…</p>;
   }
 
   return (
@@ -379,19 +415,19 @@ export function OnboardingWizard() {
             Onboarding
           </p>
           <p className="text-xs text-slate-200">
-            Step {safeStep} of {STEPS}
+            Step {shownStep} of {shownSteps}
           </p>
         </div>
         <div className="relative h-2 overflow-hidden rounded-full bg-slate-600/70">
           <div
             className="h-full rounded-full bg-gradient-to-r from-slate-700 via-blue-600 to-sky-500 transition-all duration-500"
-            style={{ width: `${(safeStep / STEPS) * 100}%` }}
+            style={{ width: `${(shownStep / shownSteps) * 100}%` }}
           />
         </div>
         <div className="flex items-center gap-2">
-          {Array.from({ length: STEPS }).map((_, i) => {
+          {Array.from({ length: shownSteps }).map((_, i) => {
             const index = i + 1;
-            const active = safeStep >= index;
+            const active = shownStep >= index;
             return (
               <span
                 key={index}
@@ -741,7 +777,7 @@ export function OnboardingWizard() {
               ) : null}
             </div>
             <StepNav
-              showBack
+              showBack={safeStep > firstStep}
               onBack={back}
               onNext={() => nextFrom(safeStep)}
               nextLabel="Next"

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { SubpageHeader } from "@/components/layout/SubpageHeader";
 import { CheckInSection } from "@/components/settings/CheckInSection";
 import { MacroTargetsSection } from "@/components/settings/MacroTargetsSection";
+import { NameSection } from "@/components/settings/NameSection";
 import { ProfileSection } from "@/components/settings/ProfileSection";
 import { TipsSection } from "@/components/settings/TipsSection";
 import { WorkoutGoalSection } from "@/components/settings/WorkoutGoalSection";
@@ -48,6 +49,7 @@ export default async function SettingsPage() {
       <SubpageHeader title="SETTINGS" subtitle="Targets & preferences" />
       <div className="px-4">
         <MacroTargetsSection />
+        <NameSection userId={user.id} />
         <ProfileSection userId={user.id} />
         <WorkoutGoalSection userId={user.id} />
         <TipsSection userId={user.id} />

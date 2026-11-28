@@ -25,11 +25,20 @@ export default function SignupPage() {
   });
 
   async function onSubmit(values: SignupInput) {
+    // Signing up leaves guest mode (same as signing in).
+    try {
+      localStorage.removeItem("mf_guest_mode");
+    } catch {
+      /* storage unavailable */
+    }
+    document.cookie = "macrofit_guest=; path=/; max-age=0; samesite=lax";
     const supabase = createBrowserSupabaseClient();
     const { data, error } = await supabase.auth.signUp({
       email: values.email,
       password: values.password,
       options: {
+        // Bring the confirmation link back to this same site (preview, v3 or local).
+        emailRedirectTo: `${window.location.origin}/auth/callback`,
         data: {
           display_name: values.displayName?.trim() ?? "",
         },
