@@ -1,6 +1,13 @@
 import { z } from "zod";
 
 /** A plan as read from an upload or written by the Coach, before saving (Phase 3). */
+/** One planned set: its own reps and (optional) weight. */
+export const setTargetSchema = z.object({
+  reps: z.number().int().min(1).max(100),
+  weight: z.number().min(0).max(2000).nullable(),
+});
+export type SetTarget = z.infer<typeof setTargetSchema>;
+
 export const programExerciseSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
@@ -12,6 +19,8 @@ export const programExerciseSchema = z
     startWeight: z.number().min(0).max(2000).nullable(),
     weightUnit: z.string().trim().max(10),
     notes: z.string().trim().max(300),
+    /** Optional per-set targets (Phase 3.11). Null = sets x rep range. */
+    setTargets: z.array(setTargetSchema).min(1).max(20).nullable().default(null),
   })
   .refine((e) => e.repMin <= e.repMax, { message: "repMin must be ≤ repMax", path: ["repMin"] });
 

@@ -561,6 +561,7 @@ export type Database = {
           rep_max: number
           rep_min: number
           rest_seconds: number | null
+          set_targets: Json | null
           start_weight: number | null
           target_sets: number
           weight_unit: string
@@ -575,6 +576,7 @@ export type Database = {
           rep_max: number
           rep_min: number
           rest_seconds?: number | null
+          set_targets?: Json | null
           start_weight?: number | null
           target_sets: number
           weight_unit?: string
@@ -589,6 +591,7 @@ export type Database = {
           rep_max?: number
           rep_min?: number
           rest_seconds?: number | null
+          set_targets?: Json | null
           start_weight?: number | null
           target_sets?: number
           weight_unit?: string

@@ -176,3 +176,52 @@ describe("POST /api/workout-program/parse", () => {
     expect((await save({})).status).toBe(401);
   });
 });
+
+describe("per-set targets (Phase 3.11)", () => {
+  it("saves each set's reps and weight; set count and range follow them", async () => {
+    const withSets = {
+      ...draft,
+      days: [
+        {
+          name: "Upper",
+          focus: "",
+          isRest: false,
+          exercises: [{ ...ex("Bench Press"), setTargets: [{ reps: 10, weight: 135 }, { reps: 6, weight: 175 }] }],
+        },
+      ],
+    };
+    const res = await SAVE(
+      req("http://x/api/workout-program", { draft: withSets, source: "upload", lengthWeeks: 8, startDate: "2026-11-30" })
+    );
+    expect(res.status).toBe(200);
+    expect(fake.tables.workout_program_exercises[0]).toMatchObject({
+      target_sets: 2,
+      rep_min: 6,
+      rep_max: 10,
+      set_targets: [
+        { reps: 10, weight: 135 },
+        { reps: 6, weight: 175 },
+      ],
+    });
+  });
+});
+
+describe("per-set exercise added by hand (blank origin)", () => {
+  it("saves when sets/range come from its per-set rows", async () => {
+    const d = {
+      ...draft,
+      days: [
+        {
+          name: "Upper",
+          focus: "",
+          isRest: false,
+          // What the review screen sends after deriving count/range from the rows.
+          exercises: [{ ...ex("Cable Row"), sets: 2, repMin: 8, repMax: 12, setTargets: [{ reps: 12, weight: null }, { reps: 8, weight: null }] }],
+        },
+      ],
+    };
+    const res = await SAVE(req("http://x/api/workout-program", { draft: d, source: "manual", lengthWeeks: 6, startDate: "2026-11-30" }));
+    expect(res.status).toBe(200);
+    expect(fake.tables.workout_program_exercises[0]).toMatchObject({ target_sets: 2, rep_min: 8, rep_max: 12 });
+  });
+});

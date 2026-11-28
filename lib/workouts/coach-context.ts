@@ -9,6 +9,7 @@ import { validTimeZone } from "@/lib/coaching/check-in";
 import { daysBetween, ymdInZone } from "@/lib/coaching/ymd";
 import type { Database } from "@/lib/types";
 import { readWeeklyGoal, weeklyStreak } from "@/lib/workouts/streak";
+import { parseSetTargets } from "@/lib/workouts/exercise-summary";
 import { nextTrainingPosition } from "@/lib/workouts/today";
 
 type Client = SupabaseClient<Database>;
@@ -36,6 +37,7 @@ export type CoachProgram = {
       restSeconds: number | null;
       increment: number | null;
       unit: string;
+      setTargets?: { reps: number; weight: number | null }[] | null;
     }[];
   }[];
 };
@@ -96,7 +98,11 @@ export function buildWorkoutCoachContext(input: {
       const ex = d.exercises
         .map(
           (e) =>
-            `${q(e.name)} ${e.sets}x${reps(e.repMin, e.repMax)}${e.restSeconds ? ` rest ${e.restSeconds}s` : ""}${
+            `${q(e.name)} ${
+              e.setTargets?.length
+                ? `sets ${e.setTargets.map((t) => (t.weight === null ? `${t.reps}` : `${t.reps}x${t.weight}`)).join(", ")}${e.unit && e.setTargets.some((t) => t.weight !== null) ? ` ${e.unit}` : ""}`
+                : `${e.sets}x${reps(e.repMin, e.repMax)}`
+            }${e.restSeconds ? ` rest ${e.restSeconds}s` : ""}${
               e.increment ? ` +${e.increment}${e.unit ? ` ${e.unit}` : ""}` : ""
             }`
         )
@@ -178,7 +184,7 @@ export async function loadWorkoutCoachContext(
     const { data: exs, error: eErr } = ids.length
       ? await supabase
           .from("workout_program_exercises")
-          .select("day_id, position, name, target_sets, rep_min, rep_max, rest_seconds, increment, weight_unit")
+          .select("day_id, position, name, target_sets, rep_min, rep_max, rest_seconds, increment, weight_unit, set_targets")
           .in("day_id", ids)
           .order("position")
       : { data: [], error: null };
@@ -203,6 +209,7 @@ export async function loadWorkoutCoachContext(
             restSeconds: e.rest_seconds,
             increment: e.increment,
             unit: e.weight_unit,
+            setTargets: parseSetTargets(e.set_targets),
           })),
       })),
     };

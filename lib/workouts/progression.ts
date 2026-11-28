@@ -13,6 +13,8 @@ export type ExerciseTarget = {
   /** Starting weight when there is no history; null = find it in the first session. */
   startWeight: number | null;
   weightUnit: string;
+  /** Optional per-set plan (Phase 3.11): each set's own reps and weight. */
+  setTargets?: readonly { reps: number; weight: number | null }[] | null;
 };
 
 export type LoggedSet = { setNumber: number; reps: number; weight: number | null };
@@ -30,6 +32,7 @@ export type Suggestion = {
 const round = (n: number) => Math.round(n * 100) / 100;
 
 export function suggestNext(t: ExerciseTarget, last: readonly LoggedSet[]): Suggestion {
+  if (t.setTargets?.length) return suggestPerSet(t, t.setTargets, last);
   const n = t.targetSets;
   const make = (weight: number | null, reps: (i: number) => number): SuggestedSet[] =>
     Array.from({ length: n }, (_, i) => ({ setNumber: i + 1, targetReps: reps(i), weight }));
@@ -70,6 +73,45 @@ export function suggestNext(t: ExerciseTarget, last: readonly LoggedSet[]): Sugg
     note: allTop
       ? `You hit ${t.repMax} reps on every set: aim for more reps or a harder variation.`
       : `Same weight as last time; beat it by a rep where you can (top of range: ${t.repMax}).`,
+    increased: false,
+  };
+}
+
+/**
+ * Per-set plans (Phase 3.11): each set has its own target reps and weight.
+ * First time: the planned sets. After that: last time's weight for each set
+ * (or the planned one); once every set reached its target reps, add the
+ * increment to each set.
+ */
+function suggestPerSet(
+  t: ExerciseTarget,
+  plan: readonly { reps: number; weight: number | null }[],
+  last: readonly LoggedSet[]
+): Suggestion {
+  const unit = t.weightUnit ? ` ${t.weightUnit}` : "";
+  if (!last.length) {
+    return {
+      sets: plan.map((s, i) => ({ setNumber: i + 1, targetReps: s.reps, weight: s.weight })),
+      note: "Your planned sets.",
+      increased: false,
+    };
+  }
+  const bySet = new Map(last.map((l) => [l.setNumber, l]));
+  const allHit = plan.every((s, i) => (bySet.get(i + 1)?.reps ?? 0) >= s.reps);
+  const inc = t.increment;
+  const sets = plan.map((s, i) => {
+    const base = bySet.get(i + 1)?.weight ?? s.weight;
+    const weight = base === null ? null : allHit && inc ? round(base + inc) : base;
+    return { setNumber: i + 1, targetReps: s.reps, weight };
+  });
+  if (allHit && inc) {
+    return { sets, note: `Every set hit its reps last time: add ${inc}${unit} to each set.`, increased: true };
+  }
+  return {
+    sets,
+    note: inc
+      ? `Same weights. Hit your planned reps on every set and the weight goes up ${inc}${unit}.`
+      : "Same weights. Hit your planned reps on every set.",
     increased: false,
   };
 }

@@ -10,6 +10,7 @@ import { RestTimer } from "@/components/workout/program/RestTimer";
 import { WeeklyGoalPicker } from "@/components/workout/program/WeeklyGoal";
 import { localDateString } from "@/lib/coach-actions/dates";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { exerciseSummary, parseSetTargets } from "@/lib/workouts/exercise-summary";
 import { suggestNext } from "@/lib/workouts/progression";
 import { buildRecords, recordFor } from "@/lib/workouts/records";
 import { readWeeklyGoal, streakLine, weeklyStreak, WORKOUT_GOAL_KEY } from "@/lib/workouts/streak";
@@ -36,6 +37,7 @@ type Exercise = {
   start_weight: number | null;
   weight_unit: string;
   notes: string;
+  set_targets: unknown;
 };
 type TodaySet = { id: string; exerciseId: string; exerciseName: string; setNumber: number; reps: number; weight: number | null };
 
@@ -115,7 +117,7 @@ export function ProgramWorkout() {
       const { data: exRows } = ds.length
         ? await supabase
             .from("workout_program_exercises")
-            .select("id, day_id, position, name, target_sets, rep_min, rep_max, rest_seconds, increment, start_weight, weight_unit, notes")
+            .select("id, day_id, position, name, target_sets, rep_min, rep_max, rest_seconds, increment, start_weight, weight_unit, notes, set_targets")
             .in(
               "day_id",
               ds.map((d) => d.id)
@@ -370,6 +372,7 @@ export function ProgramWorkout() {
             repMax: ex.rep_max,
             increment: ex.increment,
             startWeight: ex.start_weight,
+            setTargets: parseSetTargets(ex.set_targets),
             weightUnit: ex.weight_unit,
           },
           last
@@ -381,8 +384,15 @@ export function ProgramWorkout() {
           <div key={ex.id} className="supp-card space-y-2">
             <ExerciseVideoLink name={ex.name} />
             <p className="text-xs text-muted-foreground">
-              {ex.target_sets} × {ex.rep_min === ex.rep_max ? ex.rep_min : `${ex.rep_min}–${ex.rep_max}`} reps
-              {ex.rest_seconds ? ` · rest ${ex.rest_seconds}s` : ""}
+              {exerciseSummary({
+                sets: ex.target_sets,
+                repMin: ex.rep_min,
+                repMax: ex.rep_max,
+                restSeconds: ex.rest_seconds,
+                increment: ex.increment,
+                weightUnit: ex.weight_unit,
+                setTargets: parseSetTargets(ex.set_targets),
+              })}
               {ex.notes ? ` · ${ex.notes}` : ""}
             </p>
             <p className="text-xs text-[var(--accent)]">{sugg.note}</p>

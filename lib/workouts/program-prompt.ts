@@ -22,7 +22,8 @@ export const PROGRAM_JSON_SHAPE = `{
           "increment": number or null,
           "startWeight": number or null,
           "weightUnit": "lbs" | "kg" | "",
-          "notes": "string"
+          "notes": "string",
+          "setTargets": [{ "reps": number, "weight": number or null }] or null
         }
       ]
     }
@@ -40,6 +41,7 @@ export function buildProgramSystemPrompt(mode: "upload" | "coach"): string {
     "- Reps: a fixed number becomes repMin = repMax. A range like 8-12 becomes repMin 8, repMax 12.",
     "- increment: how much weight to add once every set reaches repMax. Base it on the exercise (smaller for upper body and isolation, larger for lower body) and the user's profile. null for bodyweight or timed work.",
     "- startWeight: only if the plan states one; otherwise null (the user finds it in the first session).",
+    "- setTargets: only when the sets differ from each other (e.g. a pyramid 10/8/6, or different weights per set): one entry per set with its reps and weight (weight null if not stated). Then sets = the number of entries, repMin/repMax = the lowest/highest reps. Otherwise null.",
     "- weightUnit: the user's unit from their profile when known, else \"\".",
     "- suggestedWeeks: how long to follow this plan before changing it (typically 6–12 weeks), based on the plan and the user's goal.",
     "- progressionNote: one or two plain sentences: build reps within the range, add the increment when every set hits the top, and when to expect a lighter week if any.",
