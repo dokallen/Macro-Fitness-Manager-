@@ -32,6 +32,7 @@ import {
   onboardingStep3Schema,
 } from "@/lib/validations";
 import { ONBOARDING_STEP2_DEFAULTS } from "@/lib/onboarding/step2-defaults";
+import { HEIGHT_CM, HEIGHT_FEET, HEIGHT_INCHES, heightText } from "@/lib/onboarding/height";
 import { parseBodyMetricDefs } from "@/lib/metrics/tracked";
 import { GOAL_PACE_GUIDE, GOAL_PACE_MAX } from "@/lib/coaching/constants";
 import { goalPaceError, goalPaceWrites, type GoalPace } from "@/lib/coaching/goal-pace";
@@ -149,6 +150,26 @@ export function OnboardingWizard() {
     mode: "onTouched",
     defaultValues: ONBOARDING_STEP2_DEFAULTS,
   });
+
+  // Height as feet + inches (or cm), combined into the profile's height text.
+  const [heightMode, setHeightMode] = useState<"ftin" | "cm">("ftin");
+  const [heightFt, setHeightFt] = useState("");
+  const [heightIn, setHeightIn] = useState("");
+  const [heightCm, setHeightCm] = useState("");
+  const heightResult = heightText(heightMode, heightFt, heightIn, heightCm);
+  const heightProblem = "error" in heightResult ? heightResult.error : null;
+  function updateHeight(change: { ft?: string; inch?: string; cm?: string }) {
+    const ft = change.ft ?? heightFt;
+    const inch = change.inch ?? heightIn;
+    const cm = change.cm ?? heightCm;
+    if (change.ft !== undefined) setHeightFt(ft);
+    if (change.inch !== undefined) setHeightIn(inch);
+    if (change.cm !== undefined) setHeightCm(cm);
+    const res = heightText(heightMode, ft, inch, cm);
+    s2.setValue("height", "value" in res ? res.value : "", {
+      shouldValidate: Boolean(s2.formState.errors.height),
+    });
+  }
 
   const s3 = useForm<Step3>({
     resolver: zodResolver(onboardingStep3Schema),
@@ -523,13 +544,25 @@ export function OnboardingWizard() {
                 <div className="flex gap-2">
                   <Input
                     type="number"
+                    inputMode="decimal"
                     step="0.1"
                     className="border-slate-300/50 bg-slate-600/90 text-white placeholder:text-slate-200"
                     {...s2.register("currentWeight", { valueAsNumber: true })}
                   />
                   <select
                     className="h-10 rounded-md border border-slate-300/50 bg-slate-600/90 px-3 text-sm text-white"
-                    {...s2.register("currentWeightUnit")}
+                    {...s2.register("currentWeightUnit", {
+                      onChange: (e: React.ChangeEvent<HTMLSelectElement>) => {
+                        const unit = e.target.value;
+                        if (unit !== "lbs" && unit !== "kg") return;
+                        // Goal weight uses the same unit (still changeable).
+                        s2.setValue("goalWeightUnit", unit, {
+                          shouldValidate: Boolean(s2.formState.errors.goalWeightUnit),
+                        });
+                        // Metric weight: offer metric height, if height isn't filled in yet.
+                        if (unit === "kg" && !heightFt && !heightIn && !heightCm) setHeightMode("cm");
+                      },
+                    })}
                   >
                     <option value="">Unit</option>
                     <option value="lbs">lbs</option>
@@ -544,6 +577,7 @@ export function OnboardingWizard() {
                 <div className="flex gap-2">
                   <Input
                     type="number"
+                    inputMode="decimal"
                     step="0.1"
                     className="border-slate-300/50 bg-slate-600/90 text-white placeholder:text-slate-200"
                     {...s2.register("goalWeight", { valueAsNumber: true })}
@@ -608,12 +642,66 @@ export function OnboardingWizard() {
               </div>
               <div className="space-y-2">
                 <Label>Height</Label>
-                <Input
-                  className="border-slate-300/50 bg-slate-600/90 text-white placeholder:text-slate-200"
-                  placeholder='e.g. 5"11 or 180 cm'
-                  {...s2.register("height")}
-                />
-                <FieldError message={s2.formState.errors.height?.message} />
+                <input type="hidden" {...s2.register("height")} />
+                {heightMode === "ftin" ? (
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label="Height feet"
+                      className="h-10 rounded-md border border-slate-300/50 bg-slate-600/90 px-3 text-sm text-white"
+                      value={heightFt}
+                      onChange={(e) => updateHeight({ ft: e.target.value })}
+                    >
+                      <option value="">ft</option>
+                      {HEIGHT_FEET.map((n) => (
+                        <option key={n} value={n}>
+                          {n} ft
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Height inches"
+                      className="h-10 rounded-md border border-slate-300/50 bg-slate-600/90 px-3 text-sm text-white"
+                      value={heightIn}
+                      onChange={(e) => updateHeight({ inch: e.target.value })}
+                    >
+                      <option value="">in</option>
+                      {HEIGHT_INCHES.map((n) => (
+                        <option key={n} value={n}>
+                          {n} in
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <select
+                    aria-label="Height centimeters"
+                    className="h-10 rounded-md border border-slate-300/50 bg-slate-600/90 px-3 text-sm text-white"
+                    value={heightCm}
+                    onChange={(e) => updateHeight({ cm: e.target.value })}
+                  >
+                    <option value="">cm</option>
+                    {HEIGHT_CM.map((n) => (
+                      <option key={n} value={n}>
+                        {n} cm
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type="button"
+                  className="text-xs text-slate-200 underline"
+                  onClick={() => {
+                    setHeightMode((m) => (m === "ftin" ? "cm" : "ftin"));
+                    setHeightFt("");
+                    setHeightIn("");
+                    setHeightCm("");
+                    s2.setValue("height", "", { shouldValidate: false });
+                    s2.clearErrors("height");
+                  }}
+                >
+                  {heightMode === "ftin" ? "Use cm instead" : "Use feet and inches instead"}
+                </button>
+                <FieldError message={heightProblem ?? s2.formState.errors.height?.message} />
               </div>
               <div className="space-y-2">
                 <Label>Biological sex</Label>
