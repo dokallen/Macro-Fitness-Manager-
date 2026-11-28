@@ -62,6 +62,10 @@ export type ClaudeContentBlock =
       type: "image";
       source: { type: "base64"; media_type: string; data: string };
     }
+  | {
+      type: "document";
+      source: { type: "base64"; media_type: "application/pdf"; data: string };
+    }
   | { type: "tool_use"; id: string; name: string; input: unknown }
   | { type: "tool_result"; tool_use_id: string; content: string };
 
@@ -81,6 +85,9 @@ export async function callCoachClaudeWithTools(params: {
    * tool_result blocks) but stops Claude calling them.
    */
   toolChoice?: "auto" | "none";
+  /** Defaults 4096 / 0.7 (Coach chat). Plan reading uses more tokens, lower temperature. */
+  maxTokens?: number;
+  temperature?: number;
 }): Promise<{ text: string; toolUses: ClaudeToolUse[] }> {
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey) {
@@ -101,8 +108,8 @@ export async function callCoachClaudeWithTools(params: {
     },
     body: JSON.stringify({
       model: MODEL,
-      max_tokens: 4096,
-      temperature: 0.7,
+      max_tokens: params.maxTokens ?? 4096,
+      temperature: params.temperature ?? 0.7,
       system: params.system,
       messages,
       ...(params.tools.length ? { tools: params.tools } : {}),

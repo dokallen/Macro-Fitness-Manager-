@@ -392,6 +392,73 @@ export type Database = {
           },
         ]
       }
+      user_exercise_aliases: {
+        Row: {
+          alias: string
+          canonical_name: string
+          user_id: string
+        }
+        Insert: {
+          alias: string
+          canonical_name: string
+          user_id: string
+        }
+        Update: {
+          alias?: string
+          canonical_name?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_exercise_aliases_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      user_exercise_videos: {
+        Row: {
+          candidates: Json
+          canonical_name: string
+          channel: string
+          source: string
+          title: string
+          updated_at: string
+          user_id: string
+          youtube_video_id: string
+        }
+        Insert: {
+          candidates?: Json
+          canonical_name: string
+          channel?: string
+          source: string
+          title?: string
+          updated_at?: string
+          user_id: string
+          youtube_video_id: string
+        }
+        Update: {
+          candidates?: Json
+          canonical_name?: string
+          channel?: string
+          source?: string
+          title?: string
+          updated_at?: string
+          user_id?: string
+          youtube_video_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_exercise_videos_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_preferences: {
         Row: {
           id: string
@@ -448,11 +515,153 @@ export type Database = {
         }
         Relationships: []
       }
+      workout_program_days: {
+        Row: {
+          focus: string
+          id: string
+          is_rest: boolean
+          name: string
+          position: number
+          program_id: string
+        }
+        Insert: {
+          focus?: string
+          id?: string
+          is_rest?: boolean
+          name: string
+          position: number
+          program_id: string
+        }
+        Update: {
+          focus?: string
+          id?: string
+          is_rest?: boolean
+          name?: string
+          position?: number
+          program_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workout_program_days_program_id_fkey"
+            columns: ["program_id"]
+            isOneToOne: false
+            referencedRelation: "workout_programs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      workout_program_exercises: {
+        Row: {
+          day_id: string
+          id: string
+          increment: number | null
+          name: string
+          notes: string
+          position: number
+          rep_max: number
+          rep_min: number
+          rest_seconds: number | null
+          start_weight: number | null
+          target_sets: number
+          weight_unit: string
+        }
+        Insert: {
+          day_id: string
+          id?: string
+          increment?: number | null
+          name: string
+          notes?: string
+          position: number
+          rep_max: number
+          rep_min: number
+          rest_seconds?: number | null
+          start_weight?: number | null
+          target_sets: number
+          weight_unit?: string
+        }
+        Update: {
+          day_id?: string
+          id?: string
+          increment?: number | null
+          name?: string
+          notes?: string
+          position?: number
+          rep_max?: number
+          rep_min?: number
+          rest_seconds?: number | null
+          start_weight?: number | null
+          target_sets?: number
+          weight_unit?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workout_program_exercises_day_id_fkey"
+            columns: ["day_id"]
+            isOneToOne: false
+            referencedRelation: "workout_program_days"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      workout_programs: {
+        Row: {
+          created_at: string
+          description: string
+          end_reason: string
+          id: string
+          length_weeks: number
+          name: string
+          progression_note: string
+          source: string
+          start_date: string
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          description?: string
+          end_reason?: string
+          id?: string
+          length_weeks: number
+          name: string
+          progression_note?: string
+          source: string
+          start_date: string
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          end_reason?: string
+          id?: string
+          length_weeks?: number
+          name?: string
+          progression_note?: string
+          source?: string
+          start_date?: string
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workout_programs_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       workout_sessions: {
         Row: {
           id: string
           logged_at: string
           notes: string | null
+          program_day_id: string | null
           split_id: string | null
           user_id: string
         }
@@ -460,6 +669,7 @@ export type Database = {
           id?: string
           logged_at?: string
           notes?: string | null
+          program_day_id?: string | null
           split_id?: string | null
           user_id: string
         }
@@ -467,10 +677,18 @@ export type Database = {
           id?: string
           logged_at?: string
           notes?: string | null
+          program_day_id?: string | null
           split_id?: string | null
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "workout_sessions_program_day_id_fkey"
+            columns: ["program_day_id"]
+            isOneToOne: false
+            referencedRelation: "workout_program_days"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "workout_sessions_split_id_fkey"
             columns: ["split_id"]
@@ -493,6 +711,7 @@ export type Database = {
           id: string
           reps: number
           session_id: string
+          set_number: number | null
           sets: number
           unit: string
           weight: number | null
@@ -502,6 +721,7 @@ export type Database = {
           id?: string
           reps: number
           session_id: string
+          set_number?: number | null
           sets: number
           unit?: string
           weight?: number | null
@@ -511,6 +731,7 @@ export type Database = {
           id?: string
           reps?: number
           session_id?: string
+          set_number?: number | null
           sets?: number
           unit?: string
           weight?: number | null
