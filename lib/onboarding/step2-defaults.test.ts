@@ -11,7 +11,7 @@ import { onboardingStep2Schema } from "@/lib/validations";
 
 // What step 2 submits if the user touches nothing: empty number inputs registered
 // with valueAsNumber give NaN, unit selects sit on their empty "Unit" option, the
-// optional date-of-birth inputs give undefined, and the sex / activity / goal
+// optional date-of-birth inputs give undefined, and the sex / activity
 // button groups stay unset.
 const UNTOUCHED_FORM = {
   ...ONBOARDING_STEP2_DEFAULTS,
@@ -30,8 +30,6 @@ const COMPLETE_ANSWERS = {
   height: "6'0\"",
   biologicalSex: "male",
   activityLevel: "very active",
-  primaryGoal: "fat loss",
-  targets: [{ key: "calories", value: "1900", unit: "kcal" }],
 };
 
 describe("onboarding step 2 defaults", () => {
@@ -72,7 +70,6 @@ describe("onboardingStep2Schema", () => {
     expect(messages.get("height")).toBe("Enter height.");
     expect(messages.get("biologicalSex")).toBe("Choose an option.");
     expect(messages.get("activityLevel")).toBe("Choose your activity level.");
-    expect(messages.get("primaryGoal")).toBe("Choose your primary goal.");
   });
 
   it("accepts a complete, valid set of answers", () => {

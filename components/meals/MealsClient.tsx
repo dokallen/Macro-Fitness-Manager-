@@ -1874,7 +1874,7 @@ export function MealsClient({
       <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
         {macroSummaryRows.length === 0 ? (
           <p className="text-xs text-[var(--text3)]">
-            Complete onboarding to set your macro targets
+            Set your macro targets in Settings, or ask the Coach
           </p>
         ) : (
           <div style={{ maxHeight: 120, overflow: "hidden" }}>

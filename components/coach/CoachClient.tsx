@@ -867,7 +867,7 @@ export function CoachClient({
           ))}
           {macroTargets.length === 0 ? (
             <p className="text-xs text-[var(--text3)]">
-              Set macro targets in onboarding to log numbers here.
+              Set macro targets in Settings (or ask me) to log numbers here.
             </p>
           ) : null}
           <div className="flex gap-2 pt-2">

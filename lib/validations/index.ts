@@ -43,12 +43,6 @@ export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 
 export const onboardingStep1Schema = z.object({
   displayName: z.string().min(1, "Display name is required."),
-  goal: z
-    .string()
-    .refine(
-      (value) => value.split(",").map((v) => v.trim()).filter(Boolean).length > 0,
-      "Select at least one goal."
-    ),
 });
 
 export const onboardingStep2Schema = z
@@ -76,31 +70,9 @@ export const onboardingStep2Schema = z
       "moderately active",
       "very active",
     ], { error: "Choose your activity level." }),
-    primaryGoal: z.enum([
-      "fat loss",
-      "muscle gain",
-      "maintenance",
-      "body recomposition",
-    ], { error: "Choose your primary goal." }),
-    targets: z
-      .array(
-        z.object({
-          key: z.string().min(1, "Key is required."),
-          value: z.string().min(1, "Value is required."),
-          unit: z.string().optional(),
-        })
-      )
-      .min(1, "Generate or add at least one target."),
-    aiExplanation: z.string().optional(),
-    coachSummary: z.string().optional(),
-    recommendedTimeframe: z.string().optional(),
-    recommendedWorkoutFrequency: z.string().optional(),
-    weeklyPlanSuggestion: z.string().optional(),
+    // Optional note for the Coach, in the user's words (saved as "coach_note").
+    coachNote: z.string().max(500, "Keep it under 500 characters.").optional(),
   })
-  .refine(
-    (data) => data.targets.some((t) => t.key.trim() && t.value.trim()),
-    { message: "Provide at least one macro target.", path: ["targets"] }
-  )
   .superRefine((data, ctx) => {
     const message = dobError(
       { year: data.birthYear, month: data.birthMonth, day: data.birthDay },

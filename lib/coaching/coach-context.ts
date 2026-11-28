@@ -64,7 +64,7 @@ export function buildCoachDataContext(
       const own = readOwnTargets(data.prefs);
       return own
         ? `Targets are the user's own numbers since ${own.setAt.slice(0, 10)} (reason: ${own.reason}).`
-        : "Targets come from onboarding or the calculation.";
+        : "Targets come from Settings or the calculation.";
     })(),
     `Trend weight: ${calc.trendWeight !== null ? `${calc.trendWeight.toFixed(1)} ${u}` : "not enough weigh-ins"}.`,
     `Estimated calorie burn: ${calc.estimatedBurn !== null ? `${Math.round(calc.estimatedBurn)} kcal/day` : "not enough data"}.`,

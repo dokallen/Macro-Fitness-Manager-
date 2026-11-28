@@ -217,7 +217,7 @@ export function LogMealForm({
         </div>
       ) : (
         <p className="text-xs text-muted-foreground">
-          No macro targets in your profile yet. Finish onboarding to log macros by
+          No macro targets yet. Set them in Settings, or ask the Coach, to log macros by
           target.
         </p>
       )}

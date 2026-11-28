@@ -9,19 +9,16 @@ import {
   Dumbbell,
   Flame,
   Heart,
-  Leaf,
   Mars,
   MoveRight,
   PersonStanding,
-  Plus,
   Sparkles,
   Target,
-  Trash2,
   Venus,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { useFieldArray, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 
 import { SignOutButton } from "@/components/auth/SignOutButton";
@@ -48,8 +45,6 @@ import {
 import { placeFirstWeighIn } from "@/lib/metrics/weight";
 import {
   PROFILE_KEYS,
-  dobError,
-  localCalendarDate,
   profileWrites,
   readProfile,
 } from "@/lib/profile/profile";
@@ -76,7 +71,7 @@ function optionalInt(v: unknown): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
-type Step1 = { displayName: string; goal: string };
+type Step1 = { displayName: string };
 type Step2 = {
   currentWeight: number;
   currentWeightUnit: "lbs" | "kg";
@@ -92,23 +87,8 @@ type Step2 = {
     | "lightly active"
     | "moderately active"
     | "very active";
-  primaryGoal:
-    | "fat loss"
-    | "muscle gain"
-    | "maintenance"
-    | "body recomposition";
-  targets: { key: string; value: string; unit?: string }[];
-  aiExplanation?: string;
-  coachSummary?: string;
-  recommendedTimeframe?: string;
-  recommendedWorkoutFrequency?: string;
-  weeklyPlanSuggestion?: string;
-  macroContext?: {
-    calories?: string;
-    protein?: string;
-    carbs?: string;
-    fat?: string;
-  };
+  /** Optional free text for the Coach (saved as the "coach_note" preference). */
+  coachNote?: string;
 };
 type Step3 = { selectedMetrics: string[]; customMetric?: string };
 
@@ -122,15 +102,6 @@ const QUICK_TRACK_OPTIONS = [
   "Sleep quality",
 ] as const;
 
-const GOAL_OPTIONS = [
-  { label: "Strength", icon: Dumbbell, gradient: "from-blue-600 to-slate-700" },
-  { label: "Endurance", icon: MoveRight, gradient: "from-sky-500 to-blue-700" },
-  { label: "Weight Loss", icon: Flame, gradient: "from-orange-500 to-amber-600" },
-  { label: "Clean Eating", icon: Leaf, gradient: "from-emerald-500 to-green-700" },
-  { label: "Mobility", icon: PersonStanding, gradient: "from-cyan-600 to-slate-700" },
-  { label: "Overall Wellness", icon: Heart, gradient: "from-blue-500 to-slate-600" },
-] as const;
-
 const TRACK_ICONS: Record<string, typeof Target> = {
   Weight: Target,
   "Body fat %": Flame,
@@ -139,29 +110,14 @@ const TRACK_ICONS: Record<string, typeof Target> = {
   "Strength gains": Dumbbell,
   "Sleep quality": Brain,
 };
-const CORE_TARGET_KEYS = new Set(["calories", "protein", "carbs", "fat"]);
 const COACH_CELEBRATION_TEMPLATES = [
   "Coach has your back, {name}. Time to get to work.",
-  "Your blueprint is locked in, {name}. Let's build something.",
-  "The plan is set. The work starts now, {name}.",
   "Coach sees your potential, {name}. Let's chase it.",
   "{name}, your journey begins today. Coach is with you every step.",
   "No more waiting, {name}. Your transformation starts right now.",
-  "Coach has mapped your path to {goal}, {name}. Let's move.",
   "Ready, {name}? Coach is. Let's get after it.",
   "{name}, this is your launch point. Coach is in your corner.",
-  "Plan locked. Focus up, {name} - we're building toward {goal}.",
 ] as const;
-
-function normalizeTargetKey(key: string): string {
-  return key.trim().toLowerCase();
-}
-
-function parseTargetNumber(value: string): number | null {
-  const cleaned = value.replace(/[^\d.]/g, "");
-  const n = Number.parseFloat(cleaned);
-  return Number.isFinite(n) ? n : null;
-}
 
 function FieldError({ message }: { message?: string }) {
   return message ? <p className="text-sm text-destructive">{message}</p> : null;
@@ -176,25 +132,13 @@ export function OnboardingWizard() {
   const [checkInDay, setCheckInDay] = useState("");
   const [paceDirection, setPaceDirection] = useState("");
   const [pacePercent, setPacePercent] = useState("");
-  const [generatingTargets, setGeneratingTargets] = useState(false);
-  const [showTargets, setShowTargets] = useState(false);
   const [showCelebration, setShowCelebration] = useState(false);
   const [celebrationMessage, setCelebrationMessage] = useState("");
-  const [customTargetPrompt, setCustomTargetPrompt] = useState("");
-  const [customCoachReply, setCustomCoachReply] = useState("");
-  const [customChoiceCalories, setCustomChoiceCalories] = useState<{
-    coach: string;
-    user: string;
-  } | null>(null);
-  const [askingCustomTarget, setAskingCustomTarget] = useState(false);
-  const [coachRecommendedTargets, setCoachRecommendedTargets] = useState<
-    Array<{ key: string; value: string; unit?: string }>
-  >([]);
   const safeStep = Number.isFinite(step) ? Math.min(Math.max(step, 1), STEPS) : 1;
 
   const s1 = useForm<Step1>({
     resolver: zodResolver(onboardingStep1Schema),
-    defaultValues: { displayName: "", goal: "" },
+    defaultValues: { displayName: "" },
   });
 
   const s2 = useForm<Step2>({
@@ -205,7 +149,6 @@ export function OnboardingWizard() {
     mode: "onTouched",
     defaultValues: ONBOARDING_STEP2_DEFAULTS,
   });
-  const targetsFA = useFieldArray({ control: s2.control, name: "targets" });
 
   const s3 = useForm<Step3>({
     resolver: zodResolver(onboardingStep3Schema),
@@ -250,11 +193,6 @@ export function OnboardingWizard() {
   }, []);
   const metricCount =
     s3.watch("selectedMetrics").length + (s3.watch("customMetric")?.trim() ? 1 : 0);
-  const selectedGoals = s1
-    .watch("goal")
-    .split(",")
-    .map((g) => g.trim())
-    .filter(Boolean);
 
   async function persistAll() {
     setSubmitting(true);
@@ -286,21 +224,9 @@ export function OnboardingWizard() {
       return;
     }
 
-    const prefs: { key: string; value: string }[] = [
-      { key: "goal", value: v1.goal.trim() },
-      {
-        key: "recommended_goal_timeframe",
-        value: (v2.recommendedTimeframe ?? "").trim(),
-      },
-      {
-        key: "recommended_workout_frequency",
-        value: (v2.recommendedWorkoutFrequency ?? "").trim(),
-      },
-      {
-        key: "weekly_plan_suggestion",
-        value: (v2.weeklyPlanSuggestion ?? "").trim(),
-      },
-    ];
+    // The user's own words for the Coach (optional; empty is dropped below). Training
+    // goals are set when building a workout plan; macro targets in Settings or with the Coach.
+    const prefs: { key: string; value: string }[] = [{ key: "coach_note", value: (v2.coachNote ?? "").trim() }];
 
     const chosenMetrics = [
       ...v3.selectedMetrics.map((m) => m.trim()).filter(Boolean),
@@ -353,17 +279,6 @@ export function OnboardingWizard() {
       }
     }
     if (pace) prefs.push(...goalPaceWrites(pace).upserts);
-
-    v2.targets.forEach((row) => {
-      const k = row.key.trim();
-      const v = row.value.trim();
-      if (k && v) {
-        prefs.push({
-          key: k,
-          value: row.unit?.trim() ? `${v} ${row.unit.trim()}` : v,
-        });
-      }
-    });
 
     const normalizedPrefs = prefs
       .map((p) => ({ key: p.key.trim(), value: p.value.trim() }))
@@ -442,247 +357,17 @@ export function OnboardingWizard() {
       const ok = await s3.trigger();
       if (!ok) return;
       const name = s1.getValues("displayName").trim() || "Athlete";
-      const goal = s1.getValues("goal").trim() || "your goal";
       const template =
         COACH_CELEBRATION_TEMPLATES[
           Math.floor(Math.random() * COACH_CELEBRATION_TEMPLATES.length)
         ];
       setCelebrationMessage(
-        template.replaceAll("{name}", name).replaceAll("{goal}", goal)
+        template.replaceAll("{name}", name)
       );
       setShowCelebration(true);
       return;
     }
     setStep((s) => Math.min(STEPS, s + 1));
-  }
-
-  async function generateTargetsFromAI() {
-    const valid = await s2.trigger([
-      "currentWeight",
-      "currentWeightUnit",
-      "goalWeight",
-      "goalWeightUnit",
-      "height",
-      "biologicalSex",
-      "activityLevel",
-      "primaryGoal",
-    ]);
-    if (!valid) {
-      toast.error("Please complete the required inputs first.");
-      return;
-    }
-    s2.clearErrors("birthYear");
-    const dobValues = s2.getValues();
-    const dobMessage = dobError(
-      { year: dobValues.birthYear, month: dobValues.birthMonth, day: dobValues.birthDay },
-      localCalendarDate()
-    );
-    if (dobMessage) {
-      s2.setError("birthYear", { message: dobMessage });
-      return;
-    }
-
-    setGeneratingTargets(true);
-    setShowTargets(false);
-    try {
-      const payload = s2.getValues();
-      const res = await fetch("/api/macro-targets", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          currentWeight: payload.currentWeight,
-          currentWeightUnit: payload.currentWeightUnit,
-          goalWeight: payload.goalWeight,
-          goalWeightUnit: payload.goalWeightUnit,
-          dateOfBirth: {
-            year: payload.birthYear,
-            month: payload.birthMonth,
-            day: payload.birthDay,
-          },
-          height: payload.height,
-          biologicalSex: payload.biologicalSex,
-          activityLevel: payload.activityLevel,
-          primaryGoal: payload.primaryGoal,
-        }),
-      });
-      const data = (await res.json()) as {
-        error?: string;
-        summary?: string;
-        timeframe?: string;
-        workoutFrequency?: string;
-        weeklyPlan?: string;
-        macroContext?: {
-          calories?: string;
-          protein?: string;
-          carbs?: string;
-          fat?: string;
-        };
-        targets?: Array<{ key: string; value: string; unit?: string }>;
-      };
-      if (!res.ok || data.error) {
-        toast.error(data.error ?? "Unable to generate targets.");
-        return;
-      }
-      s2.setValue("aiExplanation", data.summary ?? "", { shouldValidate: false });
-      s2.setValue("coachSummary", data.summary ?? "", { shouldValidate: false });
-      s2.setValue("recommendedTimeframe", data.timeframe ?? "", {
-        shouldValidate: false,
-      });
-      s2.setValue("recommendedWorkoutFrequency", data.workoutFrequency ?? "", {
-        shouldValidate: false,
-      });
-      s2.setValue("weeklyPlanSuggestion", data.weeklyPlan ?? "", {
-        shouldValidate: false,
-      });
-      s2.setValue("macroContext", data.macroContext ?? {}, { shouldValidate: false });
-      s2.setValue("targets", data.targets ?? [], { shouldValidate: true });
-      setCoachRecommendedTargets(data.targets ?? []);
-      setCustomTargetPrompt("");
-      setCustomCoachReply("");
-      setCustomChoiceCalories(null);
-      setShowTargets(true);
-      toast.success("Coach recommendation generated. You can edit targets before saving.");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to generate targets.");
-    } finally {
-      setGeneratingTargets(false);
-    }
-  }
-
-  function getCurrentCaloriesFromTargets(): number | null {
-    const caloriesTarget = s2
-      .getValues("targets")
-      .find((t) => normalizeTargetKey(t.key) === "calories");
-    if (!caloriesTarget) return null;
-    return parseTargetNumber(caloriesTarget.value);
-  }
-
-  function applyScaledTargetsForCustomCalories(customCalories: number) {
-    const currentTargets = s2.getValues("targets");
-    const currentCalories = getCurrentCaloriesFromTargets();
-    if (!currentCalories || currentCalories <= 0) return;
-    const ratio = customCalories / currentCalories;
-
-    const rowFor = (macroKey: string) =>
-      currentTargets.find((t) => normalizeTargetKey(t.key) === macroKey);
-
-    const proteinG = (() => {
-      const r = rowFor("protein");
-      const n = r ? parseTargetNumber(r.value) : null;
-      return n != null && n > 0 ? n : null;
-    })();
-    const carbsG = (() => {
-      const r = rowFor("carbs");
-      const n = r ? parseTargetNumber(r.value) : null;
-      return n != null && n >= 0 ? n : null;
-    })();
-    const fatG = (() => {
-      const r = rowFor("fat");
-      const n = r ? parseTargetNumber(r.value) : null;
-      return n != null && n >= 0 ? n : null;
-    })();
-
-    let keepProteinGrams = false;
-    if (proteinG != null) {
-      const proteinPctOfCal = (proteinG * 4) / customCalories;
-      keepProteinGrams = proteinPctOfCal >= 0.15 && proteinPctOfCal <= 0.38;
-    }
-
-    const nextTargets = currentTargets.map((t) => {
-      const key = normalizeTargetKey(t.key);
-      if (!CORE_TARGET_KEYS.has(key)) return t;
-      if (key === "calories") {
-        return { ...t, value: String(Math.round(customCalories)) };
-      }
-      if (key === "protein") {
-        if (proteinG == null) return t;
-        if (keepProteinGrams) return { ...t, value: String(Math.round(proteinG)) };
-        return { ...t, value: String(Math.max(0, Math.round(proteinG * ratio))) };
-      }
-      if ((key === "carbs" || key === "fat") && keepProteinGrams && proteinG != null) {
-        const remainingKcal = Math.max(0, customCalories - proteinG * 4);
-        const oldCarbKcal = (carbsG ?? 0) * 4;
-        const oldFatKcal = (fatG ?? 0) * 9;
-        const denom = oldCarbKcal + oldFatKcal;
-        if (denom <= 0) {
-          const current = parseTargetNumber(t.value);
-          if (current == null) return t;
-          return { ...t, value: String(Math.max(0, Math.round(current * ratio))) };
-        }
-        if (key === "carbs") {
-          const newCarbKcal = remainingKcal * (oldCarbKcal / denom);
-          return { ...t, value: String(Math.max(0, Math.round(newCarbKcal / 4))) };
-        }
-        const newFatKcal = remainingKcal * (oldFatKcal / denom);
-        return { ...t, value: String(Math.max(0, Math.round(newFatKcal / 9))) };
-      }
-      const current = parseTargetNumber(t.value);
-      if (current == null) return t;
-      return { ...t, value: String(Math.max(0, Math.round(current * ratio))) };
-    });
-    s2.setValue("targets", nextTargets, { shouldValidate: true });
-  }
-
-  async function askCoachAboutCustomTarget() {
-    const prompt = customTargetPrompt.trim();
-    if (!prompt) {
-      toast.error("Enter your target idea first.");
-      return;
-    }
-    const targetMatch = prompt.match(/(\d+(?:\.\d+)?)/);
-    const userCalories = targetMatch ? Number.parseFloat(targetMatch[1]) : NaN;
-    if (!Number.isFinite(userCalories) || userCalories <= 0) {
-      toast.error("Include your target calories in the message (e.g. a specific number).");
-      return;
-    }
-
-    const payload = s2.getValues();
-    setAskingCustomTarget(true);
-    try {
-      const res = await fetch("/api/macro-targets", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          mode: "evaluate_custom_target",
-          currentWeight: payload.currentWeight,
-          currentWeightUnit: payload.currentWeightUnit,
-          goalWeight: payload.goalWeight,
-          goalWeightUnit: payload.goalWeightUnit,
-          dateOfBirth: {
-            year: payload.birthYear,
-            month: payload.birthMonth,
-            day: payload.birthDay,
-          },
-          height: payload.height,
-          biologicalSex: payload.biologicalSex,
-          activityLevel: payload.activityLevel,
-          primaryGoal: payload.primaryGoal,
-          recommendationTargets: payload.targets,
-          coachSummary: payload.coachSummary ?? "",
-          userTargetMessage: prompt,
-          userTargetCalories: userCalories,
-        }),
-      });
-      const data = (await res.json()) as {
-        error?: string;
-        message?: string;
-        recommendedCalories?: string;
-        userCalories?: string;
-      };
-      if (!res.ok || data.error || !data.message) {
-        toast.error(data.error ?? "Unable to evaluate your custom target.");
-        return;
-      }
-      setCustomCoachReply(data.message);
-      setCustomChoiceCalories({
-        coach: data.recommendedCalories ?? "",
-        user: data.userCalories ?? String(Math.round(userCalories)),
-      });
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to ask coach.");
-    } finally {
-      setAskingCustomTarget(false);
-    }
   }
 
   function back() {
@@ -691,7 +376,6 @@ export function OnboardingWizard() {
 
   if (showCelebration) {
     const name = s1.watch("displayName") || "Athlete";
-    const goal = s1.watch("goal") || "your goal";
 
     return (
       <div className="relative mx-auto flex min-h-[calc(100dvh-2rem)] w-full max-w-lg shrink-0 flex-col items-center justify-center overflow-hidden rounded-2xl border border-blue-500/30 bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 px-6 py-10 text-center shadow-2xl">
@@ -717,7 +401,7 @@ export function OnboardingWizard() {
           </h2>
           <p className="text-sm text-slate-200">
             {celebrationMessage ||
-              `${name}, your AI plan is dialed in for ${goal}. Let&apos;s launch your dashboard and start your journey.`}
+              `${name}, you're set up. Let's launch your dashboard.`}
           </p>
           <Button
             type="button"
@@ -797,10 +481,10 @@ export function OnboardingWizard() {
                 ))}
               </div>
               <h1 className="text-3xl font-extrabold tracking-tight text-white">
-                Let&apos;s Build Your Plan
+                Let&apos;s Get You Set Up
               </h1>
               <p className="mt-2 text-sm text-slate-100">
-                Your AI Coach will personalize everything around your goal.
+                A few quick questions, then your Coach takes it from there.
               </p>
             </div>
             <div className="space-y-2">
@@ -812,48 +496,6 @@ export function OnboardingWizard() {
                 </p>
               ) : null}
             </div>
-            <div className="space-y-2">
-              <Label>Your Goals</Label>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {GOAL_OPTIONS.map((goal) => {
-                  const selected = selectedGoals.includes(goal.label);
-                  const Icon = goal.icon;
-                  return (
-                    <button
-                      key={goal.label}
-                      type="button"
-                      onClick={() => {
-                        const next = selected
-                          ? selectedGoals.filter((g) => g !== goal.label)
-                          : [...selectedGoals, goal.label];
-                        s1.setValue("goal", next.join(", "), { shouldValidate: true });
-                      }}
-                      className={`rounded-xl border p-3 text-left transition ${
-                        selected
-                          ? `border-transparent bg-gradient-to-r ${goal.gradient} text-white shadow-lg`
-                          : "border-2 border-slate-300/60 bg-slate-600/85 text-white hover:border-sky-300/90"
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <span
-                          className={`rounded-lg p-2 ${
-                            selected ? "bg-white/20" : "bg-slate-500/70"
-                          }`}
-                        >
-                          <Icon className="size-4 animate-bounce text-white" />
-                        </span>
-                        <span className="font-medium text-white">{goal.label}</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-              {s1.formState.errors.goal?.message ? (
-                <p className="text-sm text-destructive">
-                  {s1.formState.errors.goal.message}
-                </p>
-              ) : null}
-            </div>
             <StepNav showBack={false} nextLabel="Next" nextButtonType="submit" />
           </form>
         ) : null}
@@ -861,19 +503,19 @@ export function OnboardingWizard() {
         {safeStep === 2 ? (
           <div className="space-y-5">
             <div className="flex items-center gap-3 rounded-xl border border-blue-400/30 bg-gradient-to-r from-sky-500/15 to-slate-700/40 p-4">
-              <div className={`rounded-full bg-slate-900 p-3 ${generatingTargets ? "animate-pulse" : ""}`}>
+              <div className="rounded-full bg-slate-900 p-3">
                 <Sparkles className="size-6 text-sky-300" />
               </div>
               <div>
                   <p className="text-xs uppercase tracking-wider text-sky-300">AI Coach</p>
                 <p className="text-sm text-slate-100">
-                  Tell me about yourself and I&apos;ll build your plan.
+                  Tell me where you&apos;re starting.
                 </p>
               </div>
             </div>
             <p className="text-sm text-slate-100">
-              Answer a few quick questions. AI will estimate your calorie and
-              macro targets, then you can fine-tune anything.
+              A few quick questions. Macro targets and workout plans come later:
+              set them yourself or ask me any time.
             </p>
             <div className="grid gap-4 rounded-2xl border border-slate-300/25 bg-slate-700/75 p-4 shadow-sm sm:grid-cols-2">
               <div className="space-y-2">
@@ -1073,297 +715,18 @@ export function OnboardingWizard() {
                 </div>
                 <FieldError message={s2.formState.errors.activityLevel?.message} />
               </div>
-              <div className="space-y-2 sm:col-span-2">
-                <Label>Primary goal</Label>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {([
-                    {
-                      value: "fat loss",
-                      label: "Fat Loss",
-                      description: "Reduce body fat while preserving muscle",
-                      icon: Flame,
-                    },
-                    {
-                      value: "muscle gain",
-                      label: "Muscle Gain",
-                      description: "Build strength and increase muscle mass",
-                      icon: Dumbbell,
-                    },
-                    {
-                      value: "maintenance",
-                      label: "Maintenance",
-                      description: "Keep your current weight and composition",
-                      icon: Target,
-                    },
-                    {
-                      value: "body recomposition",
-                      label: "Body Recomposition",
-                      description: "Lose fat and gain muscle simultaneously",
-                      icon: Sparkles,
-                    },
-                  ] as const).map((goal) => {
-                    const selected = s2.watch("primaryGoal") === goal.value;
-                    const Icon = goal.icon;
-                    return (
-                      <button
-                        key={goal.value}
-                        type="button"
-                        onClick={() =>
-                          s2.setValue("primaryGoal", goal.value, {
-                            shouldValidate: true,
-                          })
-                        }
-                        className={`rounded-xl border p-3 text-left transition ${
-                          selected
-                            ? "border-orange-300 bg-orange-500/20 shadow-[0_0_10px_rgba(251,146,60,0.45)]"
-                            : "border-slate-200/60 bg-slate-600/85 hover:border-orange-300/90"
-                        }`}
-                      >
-                        <div className="flex items-start gap-3">
-                          <div
-                            className={`rounded-md p-1.5 ${
-                              selected ? "bg-orange-400/35" : "bg-slate-500/70"
-                            }`}
-                          >
-                            <Icon className="size-4 text-white" />
-                          </div>
-                          <div>
-                            <p className="font-semibold text-white">{goal.label}</p>
-                            <p className="text-xs text-slate-100">
-                              {goal.description}
-                            </p>
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-                <FieldError message={s2.formState.errors.primaryGoal?.message} />
-              </div>
             </div>
-            <Button
-              type="button"
-              className="h-12 w-full rounded-xl bg-gradient-to-r from-slate-800 via-blue-700 to-sky-600 text-base font-semibold text-white shadow-lg hover:opacity-95"
-              onClick={generateTargetsFromAI}
-              disabled={generatingTargets}
-            >
-              {generatingTargets ? (
-                <span className="inline-flex items-center gap-2">
-                  <Sparkles className="size-4 animate-spin" />
-                  Analyzing your profile...
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-2">
-                  <Sparkles className="size-4" />
-                  Ask Coach for a Plan
-                </span>
-              )}
-            </Button>
-
-            {s2.watch("coachSummary") ? (
-              <div className="rounded-xl border border-primary/30 bg-primary/5 p-4 shadow-sm">
-                <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-primary">
-                  <Sparkles className="size-4" />
-                  Coach Recommendation
-                </div>
-                <div className="space-y-3 text-sm">
-                  <p className="text-foreground">{s2.watch("coachSummary")}</p>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <div className="rounded-lg border border-border bg-card p-3">
-                      <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                        Recommended Timeframe
-                      </p>
-                      <p className="mt-1 font-medium text-foreground">
-                        {s2.watch("recommendedTimeframe")}
-                      </p>
-                    </div>
-                    <div className="rounded-lg border border-border bg-card p-3">
-                      <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                        Workout Frequency
-                      </p>
-                      <p className="mt-1 font-medium text-foreground">
-                        {s2.watch("recommendedWorkoutFrequency")}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-border bg-card p-3">
-                    <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                      Weekly Plan Structure
-                    </p>
-                    <p className="mt-1 text-foreground">
-                      {s2.watch("weeklyPlanSuggestion")}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            ) : null}
-
-            <div
-              className={`space-y-3 rounded-2xl border border-slate-200/45 bg-slate-600/90 p-4 text-white shadow-sm transition-all duration-500 ${
-                showTargets
-                  ? "translate-y-0 opacity-100"
-                  : "pointer-events-none translate-y-2 opacity-0"
-              }`}
-            >
-              <Label className="text-white">Recommended targets (editable)</Label>
-              {targetsFA.fields.map((field, index) => (
-                <div key={field.id} className="flex flex-col gap-2 sm:flex-row">
-                  <Input
-                    className="border-slate-300/60 bg-slate-700/90 text-white placeholder:text-slate-200"
-                    placeholder="Key"
-                    {...s2.register(`targets.${index}.key`)}
-                  />
-                  <Input
-                    className="border-slate-300/60 bg-slate-700/90 text-white placeholder:text-slate-200"
-                    placeholder="Value"
-                    {...s2.register(`targets.${index}.value`)}
-                  />
-                  <Input
-                    className="border-slate-300/60 bg-slate-700/90 text-white placeholder:text-slate-200"
-                    placeholder="Unit"
-                    {...s2.register(`targets.${index}.unit`)}
-                  />
-                  {!CORE_TARGET_KEYS.has(
-                    (s2.watch(`targets.${index}.key`) ?? "").trim().toLowerCase()
-                  ) ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="shrink-0 border border-rose-400/30 bg-transparent text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
-                      onClick={() => targetsFA.remove(index)}
-                      aria-label="Remove row"
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
-                  ) : null}
-                </div>
-              ))}
-              <div className="space-y-2 rounded-lg border border-slate-300/50 bg-slate-700/85 p-3 text-sm">
-                <p className="font-medium text-white">Why these macro targets</p>
-                {(["calories", "protein", "carbs", "fat"] as const).map((key) => {
-                  const contextText = s2.watch(`macroContext.${key}`);
-                  const target = s2
-                    .watch("targets")
-                    .find((t) => t.key.trim().toLowerCase() === key.toLowerCase());
-                  const numeric = Number.parseFloat(
-                    (target?.value ?? "").replace(/[^\d.]/g, "")
-                  );
-                  const max =
-                    key === "calories" ? 3500 : key === "protein" ? 260 : key === "carbs" ? 420 : 130;
-                  const pct = Number.isFinite(numeric) ? Math.min(100, (numeric / max) * 100) : 0;
-                  if (!contextText) return null;
-                  return (
-                    <div key={key} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium capitalize text-white">{key}</span>
-                        <span className="text-white">{target?.value ?? "-"}</span>
-                      </div>
-                      <div className="h-2 overflow-hidden rounded-full bg-white/10">
-                        <div
-                          className={`h-full transition-all duration-500 ${
-                            key === "calories"
-                              ? "bg-gradient-to-r from-rose-500 to-orange-400"
-                              : key === "protein"
-                                ? "bg-gradient-to-r from-cyan-500 to-sky-400"
-                                : key === "carbs"
-                                  ? "bg-gradient-to-r from-violet-500 to-fuchsia-400"
-                                  : "bg-gradient-to-r from-emerald-500 to-lime-400"
-                          }`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                      <p className="text-slate-100">{contextText}</p>
-                    </div>
-                  );
-                })}
-              </div>
-              <Button
-                type="button"
-                variant="secondary"
-                className="w-full"
-                onClick={() => targetsFA.append({ key: "", value: "", unit: "" })}
-              >
-                <Plus className="mr-2 size-4" />
-                Add target row
-              </Button>
+            <div className="space-y-2 rounded-2xl border border-slate-300/25 bg-slate-700/75 p-4 shadow-sm">
+              <Label htmlFor="coachNote">Anything the Coach should know? (optional)</Label>
+              <textarea
+                id="coachNote"
+                className="min-h-[88px] w-full rounded-md border border-slate-300/60 bg-slate-600/90 px-3 py-2 text-sm text-white placeholder:text-slate-200"
+                placeholder="Goals in your words, injuries, schedule, foods you avoid…"
+                maxLength={500}
+                {...s2.register("coachNote")}
+              />
+              <FieldError message={s2.formState.errors.coachNote?.message} />
             </div>
-            {showTargets ? (
-              <div className="space-y-3 rounded-2xl border border-slate-200/45 bg-slate-700/80 p-4">
-                <p className="text-sm font-semibold text-white">
-                  Have a different target in mind?
-                </p>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <textarea
-                    className="min-h-[72px] flex-1 rounded-md border border-slate-300/60 bg-slate-700/90 px-3 py-2 text-sm text-white placeholder:text-slate-200"
-                    placeholder="e.g. I want to try a different calorie target for a few weeks..."
-                    value={customTargetPrompt}
-                    onChange={(e) => setCustomTargetPrompt(e.target.value)}
-                  />
-                  <Button
-                    type="button"
-                    className="shrink-0"
-                    onClick={askCoachAboutCustomTarget}
-                    disabled={askingCustomTarget}
-                  >
-                    {askingCustomTarget ? "Asking..." : "Ask Coach"}
-                  </Button>
-                </div>
-
-                {customCoachReply ? (
-                  <div className="space-y-3">
-                    <div className="rounded-lg border border-blue-300/40 bg-blue-500/15 p-3 text-sm text-white">
-                      {customCoachReply}
-                    </div>
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="w-full"
-                        onClick={() => {
-                          if (coachRecommendedTargets.length) {
-                            s2.setValue("targets", coachRecommendedTargets, {
-                              shouldValidate: true,
-                            });
-                          }
-                          setCustomCoachReply("");
-                          toast.success("Keeping coach recommendation.");
-                        }}
-                      >
-                        Go with Coach
-                        {customChoiceCalories?.coach
-                          ? ` (${customChoiceCalories.coach} cal)`
-                          : ""}
-                      </Button>
-                      <Button
-                        type="button"
-                        className="w-full"
-                        onClick={() => {
-                          const userCal = Number.parseFloat(customChoiceCalories?.user ?? "");
-                          if (!Number.isFinite(userCal) || userCal <= 0) {
-                            toast.error("Custom calories are invalid.");
-                            return;
-                          }
-                          applyScaledTargetsForCustomCalories(userCal);
-                          setCustomCoachReply("");
-                          toast.success("Using your target and scaled macro targets.");
-                        }}
-                      >
-                        Use My Target
-                        {customChoiceCalories?.user
-                          ? ` (${customChoiceCalories.user} cal)`
-                          : ""}
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-            {s2.formState.errors.targets?.message ? (
-              <p className="text-sm text-destructive">
-                {String(s2.formState.errors.targets?.message)}
-              </p>
-            ) : null}
             <StepNav
               showBack
               onBack={back}

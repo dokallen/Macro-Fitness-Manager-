@@ -1,6 +1,8 @@
 /** Keys stored in user_preferences that are not macro targets from onboarding. */
 export const NON_MACRO_PREFERENCE_KEYS = new Set([
   "goal",
+  // Onboarding's free-text note for the Coach (shown to the Coach, never a target).
+  "coach_note",
   "recommended_goal_timeframe",
   "recommended_workout_frequency",
   "weekly_plan_suggestion",
