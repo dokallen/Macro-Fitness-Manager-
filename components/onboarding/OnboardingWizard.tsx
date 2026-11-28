@@ -207,20 +207,6 @@ export function OnboardingWizard() {
     const v2 = s2.getValues();
     const v3 = s3.getValues();
 
-    const { error: userErr } = await supabase
-      .from("users")
-      .update({
-        display_name: v1.displayName.trim(),
-        onboarding_complete: true,
-      })
-      .eq("id", user.id);
-
-    if (userErr) {
-      toast.error(userErr.message);
-      setSubmitting(false);
-      return;
-    }
-
     // The user's own words for the Coach (optional; empty is dropped below). Training
     // goals are set when building a workout plan; macro targets in Settings or with the Coach.
     const prefs: { key: string; value: string }[] = [{ key: "coach_note", value: (v2.coachNote ?? "").trim() }];
@@ -322,6 +308,22 @@ export function OnboardingWizard() {
       if (weighErr) {
         toast.error(`Saved, but your weigh-in was not: ${weighErr.message}`);
       }
+    }
+
+    // Marked complete only after the answers are saved, so a failed save never
+    // leaves an account "onboarded" with nothing stored.
+    const { error: userErr } = await supabase
+      .from("users")
+      .update({
+        display_name: v1.displayName.trim(),
+        onboarding_complete: true,
+      })
+      .eq("id", user.id);
+
+    if (userErr) {
+      toast.error(userErr.message);
+      setSubmitting(false);
+      return;
     }
 
     toast.success("Onboarding complete.");
