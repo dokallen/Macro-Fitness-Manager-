@@ -694,7 +694,7 @@ export function OnboardingWizard() {
     const goal = s1.watch("goal") || "your goal";
 
     return (
-      <div className="relative mx-auto flex min-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col items-center justify-center overflow-hidden rounded-2xl border border-blue-500/30 bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 px-6 py-10 text-center shadow-2xl">
+      <div className="relative mx-auto flex min-h-[calc(100dvh-2rem)] w-full max-w-lg shrink-0 flex-col items-center justify-center overflow-hidden rounded-2xl border border-blue-500/30 bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 px-6 py-10 text-center shadow-2xl">
         <div className="pointer-events-none absolute inset-0">
           {Array.from({ length: 18 }).map((_, i) => (
             <span
@@ -736,7 +736,7 @@ export function OnboardingWizard() {
   }
 
   return (
-    <div className="mx-auto flex min-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col gap-6 bg-slate-800 px-4 py-6 text-slate-100 sm:px-6 sm:py-8">
+    <div className="mx-auto flex min-h-[calc(100dvh-2rem)] w-full max-w-2xl shrink-0 flex-col gap-6 bg-slate-800 px-4 py-6 text-slate-100 sm:px-6 sm:py-8">
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <p className="text-xs font-medium uppercase tracking-[0.2em] text-sky-300">
@@ -770,7 +770,7 @@ export function OnboardingWizard() {
         </div>
       </div>
 
-      <div className="relative overflow-hidden rounded-2xl border border-slate-300/25 bg-slate-700/80 p-5 shadow-2xl backdrop-blur-sm sm:p-6">
+      <div className="relative shrink-0 overflow-hidden rounded-2xl border border-slate-300/25 bg-slate-700/80 p-5 shadow-2xl backdrop-blur-sm sm:p-6">
         <div
           key={safeStep}
           className="animate-in fade-in-0 slide-in-from-right-4 space-y-5 duration-300"
