@@ -165,7 +165,7 @@ function AuthLinkNotice() {
   if (params.get("link") === "expired") {
     return (
       <p className="rounded-md border border-border p-3 text-center text-sm">
-        That link expired or was already used. Try signing in; if your email isn&apos;t confirmed yet, sign up again for a new link.
+        That link expired or was already used. Try signing in, or request a new link.
       </p>
     );
   }

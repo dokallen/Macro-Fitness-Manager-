@@ -4,7 +4,9 @@ import Link from "next/link";
 import { SubpageHeader } from "@/components/layout/SubpageHeader";
 import { CheckInSection } from "@/components/settings/CheckInSection";
 import { MacroTargetsSection } from "@/components/settings/MacroTargetsSection";
+import { EmailSection } from "@/components/settings/EmailSection";
 import { NameSection } from "@/components/settings/NameSection";
+import { PasswordSection } from "@/components/settings/PasswordSection";
 import { ProfileSection } from "@/components/settings/ProfileSection";
 import { TipsSection } from "@/components/settings/TipsSection";
 import { WorkoutGoalSection } from "@/components/settings/WorkoutGoalSection";
@@ -50,6 +52,8 @@ export default async function SettingsPage() {
       <div className="px-4">
         <MacroTargetsSection />
         <NameSection userId={user.id} />
+        <EmailSection email={user.email ?? ""} pendingEmail={user.new_email ?? null} />
+        <PasswordSection email={user.email ?? ""} />
         <ProfileSection userId={user.id} />
         <WorkoutGoalSection userId={user.id} />
         <TipsSection userId={user.id} />
