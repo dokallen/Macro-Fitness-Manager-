@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Pencil } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -150,11 +151,11 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
   const [reason, setReason] = useState("");
   const [needsReason, setNeedsReason] = useState(Boolean(replacing));
   const fileRef = useRef<HTMLInputElement>(null);
-  // Review (Phase 4.3): days and exercises open and close in place; names change only through ✏️.
+  // Review (Phase 4.3): days and exercises open and close in place; names change only through the pencil.
   const [openDays, setOpenDays] = useState<Set<number>>(new Set());
   const [openEx, setOpenEx] = useState<Set<string>>(new Set());
   const [supersetOpen, setSupersetOpen] = useState<Set<string>>(new Set());
-  /** The exercise whose ✏️ menu is open ("day:exercise"). */
+  /** The exercise whose pencil menu is open ("day:exercise"). */
   const [editMenu, setEditMenu] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ kind: "program" } | { kind: "day"; di: number } | null>(null);
   const [renameText, setRenameText] = useState("");
@@ -516,7 +517,7 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
     />
   );
 
-  // ---- Review (Phase 4.3): days and exercises as dropdowns, no typing unless you tap ✏️ ----
+  // ---- Review (Phase 4.3): days and exercises as dropdowns, no typing unless you tap the pencil ----
   const unitOptions = ["", "lbs", "kg"];
   const toggle = <T,>(set: Set<T>, v: T) => {
     const next = new Set(set);
@@ -530,8 +531,8 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
     </span>
   );
   const pencil = (label: string, onClick: () => void) => (
-    <button type="button" className="shrink-0 px-1 text-base" aria-label={label} onClick={onClick}>
-      ✏️
+    <button type="button" className="flex size-9 shrink-0 items-center justify-center text-muted-foreground" aria-label={label} onClick={onClick}>
+      <Pencil className="size-3.5" aria-hidden />
     </button>
   );
   const renameBox = (label: string, onDone: () => void) => (
@@ -844,7 +845,10 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
           const n = d.exercises.filter((e) => e.name.trim()).length;
           return (
             <div key={di} className="rounded-2xl border border-border">
-              <button type="button" className="flex w-full items-center gap-2 p-3 text-left" aria-expanded={open} onClick={() => setOpenDays((o) => toggle(o, di))}>
+              <button type="button" className="flex w-full items-center gap-2 p-3 text-left" aria-expanded={open} onClick={() => {
+                setOpenDays((o) => toggle(o, di));
+                if (editMenu?.startsWith(`${di}:`)) setEditMenu(null);
+              }}>
                 <span className="min-w-0 flex-1 text-sm text-foreground">
                   <span className="text-muted-foreground">Day {di + 1} · </span>
                   {d.name}
@@ -883,28 +887,34 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
                         return (
                           <div key={key} className="rounded-xl border border-border">
                             <div className="relative">
-                              {/* The whole row opens and closes the exercise; the ✏️ sits on top of it, right after the name. */}
+                              {/* The whole row opens and closes the exercise; the pencil sits on top of it, right after the name. */}
                               <button
                                 type="button"
                                 className="absolute inset-0 rounded-xl"
                                 aria-expanded={exOpen}
                                 aria-label={`${e.name || "New exercise"}: ${exOpen ? "hide" : "show"} sets`}
-                                onClick={() => setOpenEx((o) => toggle(o, key))}
+                                onClick={() => {
+                                  setOpenEx((o) => toggle(o, key));
+                                  if (editMenu === key) setEditMenu(null);
+                                }}
                               />
                               <div className="pointer-events-none relative flex items-start gap-2 p-3">
                                 <span className="min-w-0 flex-1">
                                   <span className="flex items-center gap-1">
                                     <span className="min-w-0 truncate text-sm font-semibold text-foreground">{e.name || "New exercise"}</span>
-                                    <button
-                                      type="button"
-                                      className="pointer-events-auto -my-2 flex size-10 shrink-0 items-center justify-center text-base"
-                                      aria-label={`Edit ${e.name || "exercise"}`}
-                                      aria-haspopup="menu"
-                                      aria-expanded={editMenu === key}
-                                      onClick={() => setEditMenu(editMenu === key ? null : key)}
-                                    >
-                                      ✏️
-                                    </button>
+                                    {/* The pencil shows only on the open exercise (Phase 4.3.3). */}
+                                    {exOpen ? (
+                                      <button
+                                        type="button"
+                                        className="pointer-events-auto -my-2 flex size-9 shrink-0 items-center justify-center text-muted-foreground"
+                                        aria-label={`Edit ${e.name || "exercise"}`}
+                                        aria-haspopup="menu"
+                                        aria-expanded={editMenu === key}
+                                        onClick={() => setEditMenu(editMenu === key ? null : key)}
+                                      >
+                                        <Pencil className="size-3.5" aria-hidden />
+                                      </button>
+                                    ) : null}
                                   </span>
                                   <span className="block truncate text-xs text-muted-foreground">
                                     {partners.length ? (
