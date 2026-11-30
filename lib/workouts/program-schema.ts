@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { cardioPlanSchema } from "@/lib/workouts/cardio";
+
 /** A plan as read from an upload or written by the Coach, before saving (Phase 3). */
 /** One planned set: its own reps and (optional) weight. */
 export const setTargetSchema = z.object({
@@ -51,6 +53,8 @@ export const programDaySchema = z.object({
   focus: z.string().trim().max(120).default(""),
   isRest: z.boolean().default(false),
   exercises: z.array(programExerciseSchema).max(30).default([]),
+  /** A cardio day (Phase 4.4): what to do, in parts with options. Unusable = none. */
+  cardio: z.preprocess((v) => (cardioPlanSchema.safeParse(v).success ? v : null), cardioPlanSchema.nullable()),
 });
 
 export const programDraftSchema = z.object({

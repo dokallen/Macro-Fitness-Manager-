@@ -48,6 +48,9 @@ export type Database = {
       }
       cardio_sessions: {
         Row: {
+          plan_option: string | null
+          plan_part: string | null
+          program_day_id: string | null
           duration_minutes: number | null
           id: string
           logged_at: string
@@ -56,6 +59,9 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          plan_option?: string | null
+          plan_part?: string | null
+          program_day_id?: string | null
           duration_minutes?: number | null
           id?: string
           logged_at?: string
@@ -64,6 +70,9 @@ export type Database = {
           user_id: string
         }
         Update: {
+          plan_option?: string | null
+          plan_part?: string | null
+          program_day_id?: string | null
           duration_minutes?: number | null
           id?: string
           logged_at?: string
@@ -547,6 +556,35 @@ export type Database = {
         }
         Relationships: []
       }
+      video_search_cache: {
+        Row: {
+          created_at: string
+          query_key: string
+          results: Json
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          query_key: string
+          results: Json
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          query_key?: string
+          results?: Json
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_search_cache_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       workout_exercise_choices: {
         Row: {
           choice: string
@@ -588,6 +626,7 @@ export type Database = {
       }
       workout_program_days: {
         Row: {
+          cardio: Json | null
           focus: string
           id: string
           is_rest: boolean
@@ -596,6 +635,7 @@ export type Database = {
           program_id: string
         }
         Insert: {
+          cardio?: Json | null
           focus?: string
           id?: string
           is_rest?: boolean
@@ -604,6 +644,7 @@ export type Database = {
           program_id: string
         }
         Update: {
+          cardio?: Json | null
           focus?: string
           id?: string
           is_rest?: boolean

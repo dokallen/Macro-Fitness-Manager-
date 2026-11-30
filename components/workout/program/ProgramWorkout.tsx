@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { CardioDay } from "@/components/workout/program/CardioDay";
 import { ExercisePicker } from "@/components/workout/program/ExercisePicker";
 import { ExerciseVideoLink } from "@/components/workout/program/ExerciseVideo";
 import { ProgramSetup } from "@/components/workout/program/ProgramSetup";
@@ -12,6 +13,7 @@ import { WeeklyGoalPicker } from "@/components/workout/program/WeeklyGoal";
 import { localDateString } from "@/lib/coach-actions/dates";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import type { Json } from "@/lib/types";
+import { dayTitle, parseCardioPlan, type CardioPlan } from "@/lib/workouts/cardio";
 import { dayExercises, planAnchor, weekChoice, type DayExercise, type PlanExercise } from "@/lib/workouts/day-view";
 import { exerciseSummary } from "@/lib/workouts/exercise-summary";
 import { suggestNext } from "@/lib/workouts/progression";
@@ -28,7 +30,7 @@ type Program = {
   length_weeks: number;
   progression_note: string;
 };
-type Day = { id: string; position: number; name: string; focus: string; is_rest: boolean };
+type Day = { id: string; position: number; name: string; focus: string; is_rest: boolean; cardio: CardioPlan | null };
 type TodaySet = {
   id: string;
   exerciseId: string;
@@ -122,7 +124,11 @@ export function ProgramWorkout() {
   const [extras, setExtras] = useState<ExtraExercise[]>([]);
   const extrasRef = useRef<ExtraExercise[]>([]);
   const [dayId, setDayId] = useState<string | null>(null);
-  const [openDays, setOpenDays] = useState<Set<string>>(new Set());
+  /** Parts of today's cardio day logged so far (Phase 4.4). */
+  const [cardioCount, setCardioCount] = useState(0);
+  const cardioCountRef = useRef(0);
+  /** The list for "Do a different day". */
+  const [pickingDay, setPickingDay] = useState(false);
   const [openBlocks, setOpenBlocks] = useState<Set<string>>(new Set());
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [extraSets, setExtraSets] = useState<Record<string, number>>({});
@@ -185,10 +191,10 @@ export function ProgramWorkout() {
 
       const { data: dayRows } = await supabase
         .from("workout_program_days")
-        .select("id, position, name, focus, is_rest")
+        .select("id, position, name, focus, is_rest, cardio")
         .eq("program_id", prog.id)
         .order("position");
-      const ds = dayRows ?? [];
+      const ds: Day[] = (dayRows ?? []).map((d) => ({ ...d, cardio: d.is_rest ? null : parseCardioPlan(d.cardio) }));
       setDays(ds);
       const { data: exRows } = ds.length
         ? await supabase
@@ -316,7 +322,7 @@ export function ProgramWorkout() {
       setTodaySets(resumedSets);
       putExtras(resumedExtras);
       setDayId(activeDay);
-      setOpenDays(new Set(activeDay ? [activeDay] : []));
+      setPickingDay(false);
       // Open the first exercise (or superset) that isn't finished yet.
       if (activeDay) {
         const blocks = buildBlocks(dayExercises(exs, activeDay, resumedExtras));
@@ -653,7 +659,8 @@ export function ProgramWorkout() {
   const today = localDateString(new Date(), tz());
   const week = Math.max(1, Math.floor(daysBetween(program.start_date, today) / 7) + 1);
   const programDone = programFinished(program);
-  const started = todaySets.length > 0;
+  // Anything logged today (or a workout already started) keeps today's day.
+  const started = todaySets.length > 0 || cardioCount > 0 || todaySessionId !== null;
   // Today counts as soon as a set is logged.
   const streakDays = todaySessionId ? [...workoutDays, today] : workoutDays;
   const dateLabel = new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" });
@@ -958,63 +965,38 @@ export function ProgramWorkout() {
     );
   }
 
-  // ---- Another day of the program (to look at, or to do today instead) ----
-  function otherDay(d: Day) {
-    const list = dayExercises(exercises, d.id, []);
-    const blocks = buildBlocks(list);
-    return (
-      <div className="space-y-2 px-3 pb-3">
-        {d.is_rest ? <p className="text-sm text-muted-foreground">Rest day.</p> : null}
-        {blocks.map((b) => (
-          <div key={b[0]!.id} className="rounded-xl border border-border/60 px-3 py-2">
-            {b.length > 1 ? <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">Superset</p> : null}
-            {b.map((e, i) => (
-              <p key={e.id} className="text-sm text-foreground">
-                {b.length > 1 ? `${supersetLetter(i)}. ` : ""}
-                {e.name}
-                <span className="block text-xs text-muted-foreground">
-                  {exerciseSummary({
-                    sets: e.targetSets,
-                    repMin: e.repMin,
-                    repMax: e.repMax,
-                    restSeconds: e.restSeconds,
-                    increment: e.increment,
-                    weightUnit: e.weightUnit,
-                    setTargets: e.setTargets,
-                  })}
-                </span>
-              </p>
-            ))}
-          </div>
-        ))}
-        {!d.is_rest ? (
-          started ? (
-            <p className="text-xs text-muted-foreground">You&apos;ve started today&apos;s workout, so today stays as it is.</p>
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                if (userId && dayId) writePending(pendingKey(userId, dayId, today), []);
-                setDayId(d.id);
-                putExtras(userId ? readPending(pendingKey(userId, d.id, today)) : []);
-                setFinished(false);
-                setOpenDays(new Set([d.id]));
-                const first = buildBlocks(dayExercises(exercises, d.id, []))[0];
-                setOpenBlocks(new Set(first ? [first[0]!.id] : []));
-              }}
-            >
-              Do this day today
-            </Button>
-          )
-        ) : null}
-      </div>
-    );
+  /** Switch today to another day of the program (only before anything is logged). */
+  function switchDay(d: Day) {
+    if (started) return;
+    if (userId && dayId) writePending(pendingKey(userId, dayId, today), []);
+    setDayId(d.id);
+    putExtras(userId ? readPending(pendingKey(userId, d.id, today)) : []);
+    setFinished(false);
+    setPickingDay(false);
+    const first = buildBlocks(dayExercises(exercises, d.id, []))[0];
+    setOpenBlocks(new Set(first ? [first[0]!.id] : []));
+  }
+
+  /** Today's workout with nothing logged (no sets, no cardio) doesn't count: remove it. */
+  async function clearEmptyWorkout() {
+    const sid = todaySessionId ?? (sessionPromise.current ? await sessionPromise.current : null);
+    if (sid && !todaySetsRef.current.length && cardioCountRef.current === 0) await dropEmptySession(sid);
+  }
+
+  /** Cardio logs on today's cardio day: the workout counts once one is logged; none left clears it. */
+  function onCardioLogs(count: number) {
+    const before = cardioCountRef.current;
+    cardioCountRef.current = count;
+    setCardioCount(count);
+    if (count === 0 && before > 0) void clearEmptyWorkout();
   }
 
   const todayBlocks = buildBlocks(todayExercises);
   const loggedExercises = new Set(todaySets.map((s) => s.exerciseName)).size;
+  const isStrength = Boolean(day && !day.is_rest && !day.cardio);
+  const trainingPositions = days.filter((d) => !d.is_rest).map((d) => d.position);
+  const nextPos = day ? nextTrainingPosition(trainingPositions, day.position) : null;
+  const upNext = days.find((d) => d.position === nextPos && d.id !== dayId) ?? null;
 
   return (
     <div className="space-y-3 p-4">
@@ -1047,7 +1029,16 @@ export function ProgramWorkout() {
         ) : null}
       </div>
 
-      {day && !day.is_rest ? (
+      {/* Only today's day shows (Phase 4.4): its title, then everything done that day. */}
+      {day ? (
+        <div className="flex items-center gap-2 px-1">
+          <span className="text-xs text-muted-foreground">Day {day.position}</span>
+          <h3 className="min-w-0 flex-1 truncate text-lg font-semibold text-foreground">{dayTitle(day.name, day.focus)}</h3>
+          <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-semibold uppercase text-white">Today</span>
+        </div>
+      ) : null}
+
+      {isStrength ? (
         <div className="sticky top-0 z-20 space-y-2 rounded-2xl border border-border bg-[var(--bg)] p-2">
           <div className="flex items-center gap-2">
             <button
@@ -1078,47 +1069,51 @@ export function ProgramWorkout() {
         </div>
       ) : null}
 
-      {days.map((d) => {
-        const isToday = d.id === dayId;
-        const open = openDays.has(d.id);
-        return (
-          <div key={d.id} className={`rounded-2xl border ${isToday ? "border-[var(--accent)]" : "border-border"}`}>
-            <button
-              type="button"
-              className="flex w-full items-center gap-2 p-3 text-left"
-              aria-expanded={open}
-              onClick={() => setOpenDays((o) => toggle(o, d.id))}
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold text-foreground">
-                  Day {d.position}: {d.name}
-                </span>
-                {d.focus ? <span className="block truncate text-xs text-muted-foreground">{d.focus}</span> : null}
-              </span>
-              {isToday ? (
-                <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-semibold uppercase text-white">Today</span>
-              ) : null}
-              {d.is_rest ? <span className="text-[10px] uppercase text-muted-foreground">Rest</span> : null}
-              <span className="text-muted-foreground" aria-hidden>
-                {open ? "▾" : "▸"}
-              </span>
+      {day?.is_rest ? <p className="supp-card text-sm text-muted-foreground">Rest day. Rest days never break your streak.</p> : null}
+      {day && day.cardio && userId ? (
+        <CardioDay
+          key={day.id}
+          dayId={day.id}
+          dayNumber={day.position}
+          title={dayTitle(day.name, day.focus)}
+          plan={day.cardio}
+          userId={userId}
+          ensureSession={ensureSession}
+          onLogsChange={onCardioLogs}
+          onLogFailed={() => void clearEmptyWorkout()}
+        />
+      ) : null}
+      {isStrength ? <div className="space-y-2">{todayBlocks.map((b) => blockCard(b))}</div> : null}
+
+      <div className="space-y-2 px-1 pt-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="min-w-0 truncate text-xs text-muted-foreground">
+            {upNext ? `Up next: Day ${upNext.position} · ${dayTitle(upNext.name, upNext.focus)}` : ""}
+          </span>
+          {!started ? (
+            <button type="button" className="shrink-0 text-xs text-[var(--accent)]" aria-expanded={pickingDay} onClick={() => setPickingDay((p) => !p)}>
+              {pickingDay ? "Close" : "Do a different day"}
             </button>
-            {open ? (
-              isToday ? (
-                <div className="space-y-2 px-2 pb-2">
-                  {d.is_rest ? (
-                    <p className="px-1 pb-2 text-sm text-muted-foreground">Rest day. Rest days never break your streak.</p>
-                  ) : (
-                    todayBlocks.map((b) => blockCard(b))
-                  )}
-                </div>
-              ) : (
-                otherDay(d)
-              )
-            ) : null}
+          ) : null}
+        </div>
+        {pickingDay && !started ? (
+          <div className="overflow-hidden rounded-2xl border border-border">
+            {days.map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                disabled={d.id === dayId}
+                className="flex w-full items-center gap-2 border-t border-border px-3 py-3 text-left first:border-t-0 disabled:opacity-50"
+                onClick={() => switchDay(d)}
+              >
+                <span className="w-12 shrink-0 text-xs text-muted-foreground">Day {d.position}</span>
+                <span className="min-w-0 flex-1 truncate text-sm text-foreground">{dayTitle(d.name, d.focus)}</span>
+                <span className="text-xs text-muted-foreground">{d.id === dayId ? "Today" : d.is_rest ? "Rest" : d.cardio ? "Cardio" : ""}</span>
+              </button>
+            ))}
           </div>
-        );
-      })}
+        ) : null}
+      </div>
 
       <ExercisePicker
         open={addFor !== null}

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFakeSupabase, type FakeSupabase } from "@/lib/test-utils/fake-supabase";
-import { buildSuggestionRequest, parseSuggestions } from "@/lib/workouts/suggestions";
+import { buildSuggestionRequest, buildSuggestionSystemPrompt, parseSuggestions } from "@/lib/workouts/suggestions";
 
 let fake: FakeSupabase;
 const chat = vi.fn();
@@ -64,6 +64,10 @@ describe("suggestion helpers", () => {
     expect(out).toHaveLength(6);
     expect(out[0]).toEqual(picks[0]);
     expect(parseSuggestions("nothing")).toEqual([]);
+  });
+  it("cardio picks: plain workouts with how-to, never creators", () => {
+    expect(buildSuggestionRequest({ purpose: "cardio", anchor: "Day 2 · Cardio: 45 min HIIT", focus: "Abs & Cardio", dayExercises: [], profile: {} })).toContain("interval format");
+    expect(buildSuggestionSystemPrompt("cardio")).toContain("Never name a YouTube channel");
   });
   it("asks for same and opposite muscle on supersets", () => {
     expect(buildSuggestionRequest({ purpose: "superset", anchor: "Squat", dayExercises: [], profile: {} })).toContain("opposite muscle");

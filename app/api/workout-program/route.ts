@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import type { Json } from "@/lib/types";
 import { saveProgramSchema } from "@/lib/workouts/program-schema";
 import { normalizeSupersets } from "@/lib/workouts/superset";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
@@ -36,10 +37,10 @@ export async function POST(req: Request) {
   const parsed = saveProgramSchema.safeParse(body);
   if (!parsed.success) return json({ error: parsed.error.issues[0]?.message ?? "Invalid program" }, 400);
   const { draft, source, lengthWeeks, startDate, replaceReason } = parsed.data;
-  if (!draft.days.some((d) => !d.isRest && d.exercises.length)) {
+  if (!draft.days.some((d) => !d.isRest && (d.exercises.length || d.cardio))) {
     return json({ error: "The program needs at least one training day with exercises." }, 400);
   }
-  const empty = draft.days.find((d) => !d.isRest && !d.exercises.length);
+  const empty = draft.days.find((d) => !d.isRest && !d.cardio && !d.exercises.length);
   if (empty) return json({ error: `"${empty.name}" has no exercises. Add some or mark it as a rest day.` }, 400);
 
   const { data: active, error: activeErr } = await supabase
@@ -112,6 +113,8 @@ export async function POST(req: Request) {
         name: d.name,
         focus: d.focus,
         is_rest: d.isRest,
+        // Cardio days keep their plan; rest days have none (Phase 4.4).
+        cardio: d.isRest ? null : ((d.cardio ?? null) as unknown as Json),
       }))
     )
     .select("id, position");
@@ -120,7 +123,7 @@ export async function POST(req: Request) {
   const exercises = draft.days.flatMap((d, i) =>
     d.isRest
       ? []
-      : normalizeSupersets(d.exercises).map((e, j) => ({
+      : normalizeSupersets(d.cardio ? [] : d.exercises).map((e, j) => ({
           day_id: dayId.get(i + 1)!,
           position: j + 1,
           name: e.name,

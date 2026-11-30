@@ -9,6 +9,7 @@ import { validTimeZone } from "@/lib/coaching/check-in";
 import { daysBetween, ymdInZone } from "@/lib/coaching/ymd";
 import type { Database } from "@/lib/types";
 import { readWeeklyGoal, weeklyStreak } from "@/lib/workouts/streak";
+import { parseCardioPlan, type CardioPlan } from "@/lib/workouts/cardio";
 import { parseSetTargets } from "@/lib/workouts/exercise-summary";
 import { nextTrainingPosition } from "@/lib/workouts/today";
 
@@ -29,6 +30,8 @@ export type CoachProgram = {
     position: number;
     name: string;
     isRest: boolean;
+    /** A cardio day's parts and options (Phase 4.4). */
+    cardio?: CardioPlan | null;
     exercises: {
       name: string;
       sets: number;
@@ -93,11 +96,19 @@ export function buildWorkoutCoachContext(input: {
       }`
     );
     if (program.progressionNote) lines.push(`- Progression note: ${q(program.progressionNote)}`);
+    lines.push("- Days are done in order (Day 1, Day 2...), not on set weekdays. Cardio days list their parts; the user picks one option per part and logs it.");
     lines.push("- Exercises marked [superset N] on the same day are done back to back as one superset, resting after each round.");
     lines.push("- Progression rule in the app: each exercise has a rep range; when every set reaches the top, add that exercise's increment next time and restart at the bottom of the range.");
     for (const d of program.days) {
       if (d.isRest) {
         lines.push(`  Day ${d.position} ${q(d.name)}: rest`);
+        continue;
+      }
+      if (d.cardio) {
+        const parts = d.cardio.parts
+          .map((p) => `${q(p.name)} ${p.options.map((o) => `${q(o.label)}${o.minutes ? ` (${o.minutes} min)` : ""}`).join(" or ")}`)
+          .join("; ");
+        lines.push(`  Day ${d.position} ${q(d.name)}: cardio day: ${parts}`);
         continue;
       }
       const ex = d.exercises
@@ -183,7 +194,7 @@ export async function loadWorkoutCoachContext(
   if (prog) {
     const { data: days, error: dErr } = await supabase
       .from("workout_program_days")
-      .select("id, position, name, is_rest")
+      .select("id, position, name, is_rest, cardio")
       .eq("program_id", prog.id)
       .order("position");
     if (dErr) throw new Error(dErr.message);
@@ -206,6 +217,7 @@ export async function loadWorkoutCoachContext(
         position: d.position,
         name: d.name,
         isRest: d.is_rest,
+        cardio: parseCardioPlan(d.cardio),
         exercises: (exs ?? [])
           .filter((e) => e.day_id === d.id)
           .map((e) => ({

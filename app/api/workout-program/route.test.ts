@@ -294,6 +294,26 @@ describe("expandProgramReply edge cases", () => {
 });
 
 describe("per-set targets (Phase 3.11)", () => {
+  it("saves a cardio day without exercises, and drops exercises from it", async () => {
+    const withCardio = {
+      ...draft,
+      days: [
+        draft.days[0],
+        {
+          name: "Abs & Cardio",
+          focus: "",
+          isRest: false,
+          exercises: [ex("Made Up Crunch")],
+          cardio: { parts: [{ name: "Cardio", options: [{ label: "45 min HIIT", minutes: 45 }] }] },
+        },
+      ],
+    };
+    const res = await SAVE(req("http://x/api/workout-program", { draft: withCardio, source: "upload", lengthWeeks: 10, startDate: "2026-11-30" }));
+    expect(res.status).toBe(200);
+    expect(fake.tables.workout_program_days[1]).toMatchObject({ cardio: { parts: [{ name: "Cardio" }] } });
+    expect(fake.tables.workout_program_exercises.map((e) => e.name)).not.toContain("Made Up Crunch");
+  });
+
   it("saves supersets; a superset of one is saved as a normal exercise", async () => {
     const withSs = {
       ...draft,

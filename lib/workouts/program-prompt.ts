@@ -18,6 +18,7 @@ export const PROGRAM_JSON_SHAPE = `{
       "name": string,
       "focus"?: string,
       "isRest"?: true,
+      "cardio"?: { "parts": [{ "name": string, "options": [{ "label": string, "minutes"?: number }] }] },
       "exercises"?: [
         {
           "name": string (standard exercise name, e.g. "Dumbbell Bench Press"),
@@ -56,7 +57,9 @@ export function buildProgramSystemPrompt(mode: "upload" | "coach"): string {
     "- weightUnit: the user's unit from their profile when known, else \"\".",
     "- suggestedWeeks: how long to follow this plan before changing it (typically 6–12 weeks), based on the plan and the user's goal.",
     "- progressionNote: build reps within the range, add the increment when every set hits the top, and when to expect a lighter week if any.",
-    "- Rest days: {\"name\":...,\"isRest\":true} with no exercises.",
+    "- Day names: what the day trains (e.g. \"Chest & Triceps\", \"Abs & Cardio\"), never a weekday. Days are done in order, not on set weekdays. If the plan lists weekdays, keep its order and name each day by its focus.",
+    "- Rest days: {\"name\":\"Rest\",\"isRest\":true} with no exercises.",
+    "- Cardio days (cardio or core work given as time or choices, not sets x reps, e.g. \"20 mins core, then 1 hour low intensity cardio or 45 mins HIIT\"): no exercises; give cardio.parts in the plan's order, each a part name (e.g. \"Core\", \"Cardio\") with its options in the plan's own words and minutes (e.g. {\"label\":\"1 hr low intensity\",\"minutes\":60}). Never invent sets or exercises for these days.",
     "- Leave out every optional field (marked ?) that would be empty, null, false or 0. Always give sets and repMin unless setTargets is given.",
     "Reply with ONLY minified JSON on one line (no spaces, line breaks or other text), in this shape:",
     PROGRAM_JSON_SHAPE,

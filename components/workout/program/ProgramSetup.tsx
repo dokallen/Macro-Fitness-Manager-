@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pencil } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -13,6 +12,7 @@ import { exerciseSummary } from "@/lib/workouts/exercise-summary";
 import { sniffFileKind } from "@/lib/workouts/file-kind";
 import type { ProgramDraft, ProgramExerciseDraft } from "@/lib/workouts/program-schema";
 import { linkSuperset } from "@/lib/workouts/superset";
+import { dayTitle, type CardioPlan } from "@/lib/workouts/cardio";
 
 /** Upload cap after shrinking (server limit is ~3 MB; Vercel's request limit is 4.5 MB). */
 const MAX_UPLOAD_BYTES = 3 * 1024 * 1024;
@@ -148,6 +148,11 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
   const handled = useRef(new Set<string>());
   const [draft, setDraft] = useState<ProgramDraft | null>(null);
   const [weeks, setWeeks] = useState("");
+  const [weeksEditing, setWeeksEditing] = useState(false);
+  /** The cardio day part getting a new option, or a new part ("day:part" or "day:new"). */
+  const [cardioAdd, setCardioAdd] = useState<string | null>(null);
+  const [cardioText, setCardioText] = useState("");
+  const [cardioMinutes, setCardioMinutes] = useState<number | null>(null);
   const [reason, setReason] = useState("");
   const [needsReason, setNeedsReason] = useState(Boolean(replacing));
   const fileRef = useRef<HTMLInputElement>(null);
@@ -357,6 +362,15 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
     }
     for (const d of draft.days) {
       if (d.isRest) continue;
+      if (d.cardio) {
+        // A cardio day needs at least one part with an option (Phase 4.4).
+        if (!d.cardio.parts.length || d.cardio.parts.some((p) => !p.options.length)) {
+          toast.error(`Add what "${dayTitle(d.name, d.focus)}" includes, e.g. 20 min core.`);
+          setOpenDays((o) => new Set(o).add(draft.days.indexOf(d)));
+          return;
+        }
+        continue;
+      }
       const named = d.exercises.filter((e) => e.name.trim());
       if (!named.length) {
         toast.error(`"${d.name}" has no exercises. Add some or mark it as rest.`);
@@ -383,7 +397,7 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
       ...draft,
       days: draft.days.map((d) => ({
         ...d,
-        exercises: d.isRest
+        exercises: d.isRest || d.cardio
           ? []
           : d.exercises
               .filter((e) => e.name.trim())
@@ -531,8 +545,8 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
     </span>
   );
   const pencil = (label: string, onClick: () => void) => (
-    <button type="button" className="flex size-9 shrink-0 items-center justify-center text-muted-foreground" aria-label={label} onClick={onClick}>
-      <Pencil className="size-3.5" aria-hidden />
+    <button type="button" className="flex size-9 shrink-0 items-center justify-center text-[11px]" aria-label={label} onClick={onClick}>
+      <span aria-hidden>✏️</span>
     </button>
   );
   const renameBox = (label: string, onDone: () => void) => (
@@ -757,6 +771,105 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
     );
   }
 
+  /** A cardio day's parts (e.g. Core, Cardio) and their options, as removable chips (Phase 4.4). */
+  function cardioEditor(di: number, plan: CardioPlan) {
+    const setParts = (parts: CardioPlan["parts"]) => patchDay(di, { cardio: { parts } as CardioPlan });
+    const addBox = (key: string, label: string, withMinutes: boolean, onAdd: (text: string, minutes: number | null) => void) =>
+      cardioAdd === key ? (
+        <div className="space-y-2 rounded-xl border border-border p-2">
+          <input
+            className={input}
+            aria-label={label}
+            autoFocus
+            maxLength={withMinutes ? 80 : 60}
+            placeholder={withMinutes ? "e.g. 45 min HIIT" : "e.g. Core"}
+            value={cardioText}
+            onChange={(e) => setCardioText(e.target.value)}
+          />
+          {withMinutes ? (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">Minutes</span>
+              <div className="w-36">
+                <NumberStepper ariaLabel="minutes" value={cardioMinutes} step={5} min={1} max={600} allowEmpty onChange={setCardioMinutes} />
+              </div>
+            </div>
+          ) : null}
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              size="sm"
+              disabled={!cardioText.trim()}
+              onClick={() => {
+                onAdd(cardioText.trim(), cardioMinutes);
+                setCardioAdd(null);
+              }}
+            >
+              Add
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setCardioAdd(null)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : null;
+    const open = (key: string) => {
+      setCardioText("");
+      setCardioMinutes(null);
+      setCardioAdd(key);
+    };
+    return (
+      <div className="space-y-3">
+        {!plan.parts.length ? <p className="text-sm text-muted-foreground">Add what this day includes, e.g. Core, then Cardio.</p> : null}
+        {plan.parts.map((p, pi) => (
+          <div key={`${p.name}-${pi}`} className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold text-foreground">{p.name}</span>
+              <button
+                type="button"
+                className="ml-auto text-xs text-muted-foreground"
+                aria-label={`Remove ${p.name}`}
+                onClick={() => setParts(plan.parts.filter((_, k) => k !== pi))}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {p.options.map((o, oi) => (
+                <span key={`${o.label}-${oi}`} className="flex items-center gap-1 rounded-full border border-border px-3 py-1 text-xs text-foreground">
+                  {o.label}
+                  <button
+                    type="button"
+                    aria-label={`Remove option ${o.label}`}
+                    className="text-muted-foreground"
+                    onClick={() =>
+                      setParts(plan.parts.map((x, k) => (k === pi ? { ...x, options: x.options.filter((_, j) => j !== oi) } : x)))
+                    }
+                  >
+                    ✕
+                  </button>
+                </span>
+              ))}
+              {cardioAdd !== `${di}:${pi}` && p.options.length < 6 ? (
+                <button type="button" className="rounded-full border border-dashed border-border px-3 py-1 text-xs text-[var(--accent)]" onClick={() => open(`${di}:${pi}`)}>
+                  + Add option
+                </button>
+              ) : null}
+            </div>
+            {addBox(`${di}:${pi}`, `New option for ${p.name}`, true, (label, minutes) =>
+              setParts(plan.parts.map((x, k) => (k === pi ? { ...x, options: [...x.options, { label, minutes }] } : x)))
+            )}
+          </div>
+        ))}
+        {cardioAdd !== `${di}:new` && plan.parts.length < 6 ? (
+          <Button type="button" size="sm" variant="outline" onClick={() => open(`${di}:new`)}>
+            + Add part
+          </Button>
+        ) : null}
+        {addBox(`${di}:new`, "New part name", false, (name) => setParts([...plan.parts, { name, options: [] }]))}
+      </div>
+    );
+  }
+
   const pickerFor = (() => {
     if (!picker) return null;
     const day = draft.days[picker.di];
@@ -823,20 +936,46 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
         </div>
       )}
 
-      <div className="space-y-1">
-        <p className="text-sm text-foreground">
-          How many weeks? <span className="text-xs text-muted-foreground">(Coach suggests {draft.suggestedWeeks})</span>
-        </p>
-        <div className="flex items-center gap-2">
-          <div className="w-36">
-            <NumberStepper ariaLabel="weeks" value={weeks === "" ? null : Number(weeks)} min={1} max={52} allowEmpty onChange={(v) => setWeeks(v === null ? "" : String(v))} />
-          </div>
-          <Button type="button" size="sm" variant="outline" onClick={() => setWeeks(String(draft.suggestedWeeks))}>
-            Use {draft.suggestedWeeks}
-          </Button>
+      {weeks !== "" && !weeksEditing ? (
+        // Set: shown as text; the pencil changes it (Phase 4.4).
+        <div className="flex items-center gap-1">
+          <span className="text-base font-semibold text-foreground">
+            {weeks} week{weeks === "1" ? "" : "s"}
+          </span>
+          {pencil("Change how many weeks", () => setWeeksEditing(true))}
+          <span className="ml-auto text-xs text-muted-foreground">
+            {Number(weeks) === draft.suggestedWeeks ? "From your plan" : "Your choice"} · locked once saved
+          </span>
         </div>
-        <p className="text-xs text-muted-foreground">The plan is locked for this time; changes go through the Coach.</p>
-      </div>
+      ) : (
+        <div className="space-y-1">
+          <p className="text-sm text-foreground">
+            How many weeks? <span className="text-xs text-muted-foreground">(Coach suggests {draft.suggestedWeeks})</span>
+          </p>
+          <div className="flex items-center gap-2">
+            <div className="w-36">
+              <NumberStepper ariaLabel="weeks" value={weeks === "" ? null : Number(weeks)} min={1} max={52} allowEmpty onChange={(v) => setWeeks(v === null ? "" : String(v))} />
+            </div>
+            {weeks !== "" ? (
+              <Button type="button" size="sm" onClick={() => setWeeksEditing(false)}>
+                Done
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setWeeks(String(draft.suggestedWeeks));
+                  setWeeksEditing(false);
+                }}
+              >
+                Use {draft.suggestedWeeks}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="space-y-2">
         <p className="text-xs text-muted-foreground">Tap a day to open it, and an exercise to see its sets.</p>
@@ -849,11 +988,9 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
                 setOpenDays((o) => toggle(o, di));
                 if (editMenu?.startsWith(`${di}:`)) setEditMenu(null);
               }}>
-                <span className="min-w-0 flex-1 text-sm text-foreground">
-                  <span className="text-muted-foreground">Day {di + 1} · </span>
-                  {d.name}
-                </span>
-                <span className="text-xs text-muted-foreground">{d.isRest ? "Rest" : `${n} exercise${n === 1 ? "" : "s"}`}</span>
+                <span className="w-12 shrink-0 text-xs text-muted-foreground">Day {di + 1}</span>
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{dayTitle(d.name, d.focus)}</span>
+                <span className="text-xs text-muted-foreground">{d.isRest ? "Rest" : d.cardio ? "Cardio" : `${n} exercise${n === 1 ? "" : "s"}`}</span>
                 {chevron(open)}
               </button>
               {open ? (
@@ -864,20 +1001,44 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
                       setRenaming(null);
                     })
                   ) : (
-                    <div className="flex items-center gap-3">
-                      <span className="min-w-0 flex-1 text-xs text-muted-foreground">{d.focus}</span>
+                    <div className="flex items-center gap-1">
+                      <span className="min-w-0 truncate text-lg font-semibold text-foreground">{dayTitle(d.name, d.focus)}</span>
                       {pencil("Rename day", () => {
-                        setRenameText(d.name);
+                        setRenameText(dayTitle(d.name, d.focus));
                         setRenaming({ kind: "day", di });
                       })}
-                      <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <input type="checkbox" role="switch" checked={d.isRest} onChange={(e) => patchDay(di, { isRest: e.target.checked })} />
-                        Rest day
-                      </label>
                     </div>
                   )}
+                  <div className="flex overflow-hidden rounded-lg border border-border" role="radiogroup" aria-label="Day type">
+                    {(["strength", "cardio", "rest"] as const).map((t) => {
+                      const on = t === (d.isRest ? "rest" : d.cardio ? "cardio" : "strength");
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          role="radio"
+                          aria-checked={on}
+                          className={`flex-1 py-2 text-sm ${on ? "bg-[var(--accent)] text-white" : "text-muted-foreground"}`}
+                          onClick={() =>
+                            patchDay(
+                              di,
+                              t === "rest"
+                                ? { isRest: true }
+                                : t === "cardio"
+                                  ? { isRest: false, cardio: d.cardio ?? ({ parts: [] } as unknown as CardioPlan) }
+                                  : { isRest: false, cardio: null }
+                            )
+                          }
+                        >
+                          {t === "strength" ? "Strength" : t === "cardio" ? "Cardio" : "Rest"}
+                        </button>
+                      );
+                    })}
+                  </div>
                   {d.isRest ? (
                     <p className="text-sm text-muted-foreground">Rest day: nothing to log.</p>
+                  ) : d.cardio ? (
+                    cardioEditor(di, d.cardio)
                   ) : (
                     <>
                       {d.exercises.map((e, ei) => {
@@ -906,13 +1067,13 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
                                     {exOpen ? (
                                       <button
                                         type="button"
-                                        className="pointer-events-auto -my-2 flex size-9 shrink-0 items-center justify-center text-muted-foreground"
+                                        className="pointer-events-auto -my-2 flex size-9 shrink-0 items-center justify-center"
                                         aria-label={`Edit ${e.name || "exercise"}`}
                                         aria-haspopup="menu"
                                         aria-expanded={editMenu === key}
                                         onClick={() => setEditMenu(editMenu === key ? null : key)}
                                       >
-                                        <Pencil className="size-3.5" aria-hidden />
+                                        <span aria-hidden className="text-[11px]">✏️</span>
                                       </button>
                                     ) : null}
                                   </span>

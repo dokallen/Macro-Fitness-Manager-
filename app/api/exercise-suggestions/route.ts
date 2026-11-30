@@ -16,9 +16,9 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
-  purpose: z.enum(["superset", "swap", "add"]),
+  purpose: z.enum(["superset", "swap", "add", "cardio"]),
   /** The exercise (superset, swap) or the day's name (add). */
-  anchor: z.string().trim().min(1).max(80),
+  anchor: z.string().trim().min(1).max(160),
   focus: z.string().trim().max(120).optional(),
   dayExercises: z.array(z.string().trim().min(1).max(80)).max(40).default([]),
 });
@@ -49,7 +49,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return json({ error: "Invalid request" }, 400);
   const { purpose, anchor, focus, dayExercises } = parsed.data;
   // A day's picks depend on what it trains, not only its name.
-  const key = suggestionKey(purpose === "add" && focus ? `${anchor} ${focus}` : anchor);
+  const key = suggestionKey((purpose === "add" || purpose === "cardio") && focus ? `${anchor} ${focus}` : anchor);
   if (!key) return json({ error: "Invalid request" }, 400);
 
   const { data: cached } = await supabase
@@ -67,7 +67,7 @@ export async function POST(req: Request) {
   let suggestions;
   try {
     const reply = await callCoachClaudeChat({
-      system: buildSuggestionSystemPrompt(),
+      system: buildSuggestionSystemPrompt(purpose),
       messages: [{ role: "user", content: buildSuggestionRequest({ purpose, anchor, focus, dayExercises, profile }) }],
       timeoutMs: 25_000,
     });

@@ -27,6 +27,25 @@ const sessions = [
 ];
 
 describe("Coach training context", () => {
+  it("shows cardio days with their parts", () => {
+    const withCardio: CoachProgram = {
+      ...program,
+      days: [
+        ...program.days,
+        {
+          id: "d4",
+          position: 4,
+          name: "Abs & Cardio",
+          isRest: false,
+          cardio: { parts: [{ name: "Cardio", options: [{ label: "1 hr low intensity", minutes: 60 }, { label: "45 min HIIT", minutes: 45 }] }] },
+          exercises: [],
+        },
+      ],
+    };
+    const t = buildWorkoutCoachContext({ goal: 2, today: "2026-11-28", sessions: [], program: withCardio });
+    expect(t).toContain('Day 4 "Abs & Cardio": cardio day: "Cardio" "1 hr low intensity" (60 min) or "45 min HIIT" (45 min)');
+  });
+
   it("marks supersets", () => {
     const withSs: CoachProgram = {
       ...program,

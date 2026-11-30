@@ -5,7 +5,7 @@ import { normalizeExerciseName } from "@/lib/workouts/youtube";
  * can replace one, or exercises to add to a day. Pure helpers: the prompt,
  * the cache key and reading the reply.
  */
-export type SuggestionPurpose = "superset" | "swap" | "add";
+export type SuggestionPurpose = "superset" | "swap" | "add" | "cardio";
 export type ExerciseSuggestion = { name: string; reason: string };
 
 export const MAX_SUGGESTIONS = 6;
@@ -15,7 +15,15 @@ export function suggestionKey(anchor: string): string {
   return normalizeExerciseName(anchor).slice(0, 200);
 }
 
-export function buildSuggestionSystemPrompt(): string {
+export function buildSuggestionSystemPrompt(purpose: SuggestionPurpose = "swap"): string {
+  if (purpose === "cardio") {
+    return [
+      "You are a coach suggesting cardio and core workouts.",
+      "Name each workout plainly (e.g. \"Incline treadmill walk\", \"Bike intervals\", \"Plank and dead bug circuit\").",
+      "Never name a YouTube channel or creator.",
+      `Reply with ONLY a JSON array of up to ${MAX_SUGGESTIONS} items: [{"name": string, "reason": string}], where reason says how to do it (settings, pace or timing) in at most 12 words. No other text.`,
+    ].join("\n");
+  }
   return [
     "You are a strength coach suggesting exercises.",
     "Use standard, specific exercise names (equipment + movement, e.g. \"Cable Chest Fly\", \"Seated Cable Row\").",
@@ -33,7 +41,9 @@ export function buildSuggestionRequest(input: {
 }): string {
   const day = input.dayExercises.length ? `Already that day: ${input.dayExercises.map((n) => JSON.stringify(n)).join(", ")}.` : "";
   const ask =
-    input.purpose === "superset"
+    input.purpose === "cardio"
+      ? `Suggest 4 ways to do ${JSON.stringify(input.anchor)}${input.focus ? ` on a day called ${JSON.stringify(input.focus)}` : ""}. Steady or low intensity: a machine or walk with settings (incline, speed, resistance or pace). HIIT: an interval format (work and rest times, total time). Core: a short circuit of named moves with timing. Match the time given.`
+      : input.purpose === "superset"
       ? `Suggest 5 exercises to superset with ${JSON.stringify(input.anchor)}: 2 or 3 for the same muscle (a finisher) and 2 for the opposite muscle (so one rests while the other works). Start each reason with "Same muscle:" or "Opposite muscle:".`
       : input.purpose === "swap"
         ? `Suggest 5 exercises that could replace ${JSON.stringify(input.anchor)}: same muscle and movement, with different equipment or angle (e.g. dumbbell vs barbell vs machine).`
