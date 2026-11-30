@@ -153,6 +153,7 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
   // Review (Phase 4.3): days and exercises open and close in place; names change only through ✏️.
   const [openDays, setOpenDays] = useState<Set<number>>(new Set());
   const [openEx, setOpenEx] = useState<Set<string>>(new Set());
+  const [supersetOpen, setSupersetOpen] = useState<Set<string>>(new Set());
   const [renaming, setRenaming] = useState<{ kind: "program" } | { kind: "day"; di: number } | null>(null);
   const [renameText, setRenameText] = useState("");
   const [picker, setPicker] = useState<
@@ -175,6 +176,7 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
     );
     // Exercise positions shift: close the day's open exercises.
     setOpenEx((o) => new Set(Array.from(o).filter((k) => !k.startsWith(`${di}:`))));
+    setSupersetOpen((o) => new Set(Array.from(o).filter((k) => !k.startsWith(`${di}:`))));
     const gen = draftGen.current;
     toast(`Removed ${removed.name || "exercise"}`, {
       duration: 6000,
@@ -183,6 +185,7 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
         onClick: () => {
           if (draftGen.current !== gen) return;
           setOpenEx((o) => new Set(Array.from(o).filter((k) => !k.startsWith(`${di}:`))));
+          setSupersetOpen((o) => new Set(Array.from(o).filter((k) => !k.startsWith(`${di}:`))));
           setDraft((d) =>
             d
               ? {
@@ -281,6 +284,7 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
         setDraft(body.draft);
         setOpenDays(new Set());
         setOpenEx(new Set());
+        setSupersetOpen(new Set());
         setWeeks("");
         toast.success("Your plan is ready to review.", { id: `read-${id}` });
       } else if (body.status === "failed" && id) {
@@ -498,6 +502,7 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
           setDraft(null);
           setOpenDays(new Set());
           setOpenEx(new Set());
+          setSupersetOpen(new Set());
           // Forget this read too, so it doesn't come back on the next visit.
           const id = readIdRef.current;
           readIdRef.current = null;
@@ -587,32 +592,52 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
           </div>
         </div>
 
-        <label className="block space-y-1">
-          <span className="text-xs text-muted-foreground">Superset with</span>
-          <select
-            className={input}
-            aria-label="Superset with"
-            value={String(partners[0] ?? "")}
-            onChange={(ev) => {
-              const j = ev.target.value === "" ? null : Number(ev.target.value);
-              patchDay(di, { exercises: linkSuperset(day.exercises, ei, j) });
-            }}
+        {/* Superset: closed unless you tap it (Phase 4.3.1). */}
+        {supersetOpen.has(`${di}:${ei}`) ? (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-muted-foreground">Superset with</span>
+              <button
+                type="button"
+                className="text-xs text-[var(--accent)]"
+                onClick={() => setSupersetOpen((o) => toggle(o, `${di}:${ei}`))}
+              >
+                Done
+              </button>
+            </div>
+            <select
+              className={`${input} focus:border-[var(--accent)] focus:outline-none`}
+              aria-label="Superset with"
+              autoFocus
+              value={String(partners[0] ?? "")}
+              onChange={(ev) => {
+                const j = ev.target.value === "" ? null : Number(ev.target.value);
+                patchDay(di, { exercises: linkSuperset(day.exercises, ei, j) });
+                setSupersetOpen((o) => toggle(o, `${di}:${ei}`));
+              }}
+            >
+              <option value="">None: done on its own</option>
+              {day.exercises.map((o, k) =>
+                k === ei ? null : (
+                  <option key={k} value={k}>
+                    {o.name || `Exercise ${k + 1}`}
+                  </option>
+                )
+              )}
+            </select>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="block text-left text-sm text-[var(--accent)]"
+            aria-expanded={false}
+            onClick={() => setSupersetOpen((o) => toggle(o, `${di}:${ei}`))}
           >
-            <option value="">None: done on its own</option>
-            {day.exercises.map((o, k) =>
-              k === ei ? null : (
-                <option key={k} value={k}>
-                  {o.name || `Exercise ${k + 1}`}
-                </option>
-              )
-            )}
-          </select>
-          {partners.length ? (
-            <span className="block text-xs text-muted-foreground">
-              Done back to back with {partners.map((k) => day.exercises[k]?.name || `Exercise ${k + 1}`).join(" and ")}, resting after each round.
-            </span>
-          ) : null}
-        </label>
+            {partners.length
+              ? `⛓ Superset with ${partners.map((k) => day.exercises[k]?.name || `Exercise ${k + 1}`).join(" and ")} · Change`
+              : "⛓ Make it a superset"}
+          </button>
+        )}
 
         <div className="flex gap-2" aria-label="How the sets are planned">
           <Button
@@ -727,7 +752,7 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
           </div>
           <label className="space-y-1">
             <span className="text-xs text-muted-foreground">Unit</span>
-            <select className={`${input} h-10`} value={e.weightUnit} onChange={(ev) => patchEx(di, ei, { weightUnit: ev.target.value })}>
+            <select className={`${input} h-10 focus:border-[var(--accent)] focus:outline-none`} value={e.weightUnit} onChange={(ev) => patchEx(di, ei, { weightUnit: ev.target.value })}>
               <option value="">—</option>
               <option value="lbs">lbs</option>
               <option value="kg">kg</option>
