@@ -154,6 +154,8 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
   const [openDays, setOpenDays] = useState<Set<number>>(new Set());
   const [openEx, setOpenEx] = useState<Set<string>>(new Set());
   const [supersetOpen, setSupersetOpen] = useState<Set<string>>(new Set());
+  /** The exercise whose ✏️ menu is open ("day:exercise"). */
+  const [editMenu, setEditMenu] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ kind: "program" } | { kind: "day"; di: number } | null>(null);
   const [renameText, setRenameText] = useState("");
   const [picker, setPicker] = useState<
@@ -285,6 +287,7 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
         setOpenDays(new Set());
         setOpenEx(new Set());
         setSupersetOpen(new Set());
+        setEditMenu(null);
         setWeeks("");
         toast.success("Your plan is ready to review.", { id: `read-${id}` });
       } else if (body.status === "failed" && id) {
@@ -503,6 +506,7 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
           setOpenDays(new Set());
           setOpenEx(new Set());
           setSupersetOpen(new Set());
+          setEditMenu(null);
           // Forget this read too, so it doesn't come back on the next visit.
           const id = readIdRef.current;
           readIdRef.current = null;
@@ -558,39 +562,26 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
     const partners = partnersOf(day.exercises, ei);
     return (
       <div className="space-y-4 px-3 pb-3">
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={() => setPicker({ kind: "swap", di, ei })}>
-            ✏️ Change exercise
-          </Button>
-          <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => setConfirm({ kind: "remove", di, ei })}>
-            🗑 Remove
-          </Button>
-        </div>
-
-        <div className="space-y-1">
-          <p className="text-xs text-muted-foreground">Weekly options (pick one each week)</p>
-          <div className="flex flex-wrap gap-2">
-            <span className="rounded-full border border-[var(--accent)] px-3 py-1 text-xs text-foreground">{e.name}</span>
-            {e.alternates.map((a) => (
-              <span key={a} className="flex items-center gap-1 rounded-full border border-border px-3 py-1 text-xs text-foreground">
-                {a}
-                <button
-                  type="button"
-                  aria-label={`Remove option ${a}`}
-                  className="text-muted-foreground"
-                  onClick={() => patchEx(di, ei, { alternates: e.alternates.filter((x) => x !== a) })}
-                >
-                  ✕
-                </button>
-              </span>
-            ))}
-            {e.alternates.length < 4 ? (
-              <button type="button" className="rounded-full border border-dashed border-border px-3 py-1 text-xs text-[var(--accent)]" onClick={() => setPicker({ kind: "option", di, ei })}>
-                + Add option
-              </button>
-            ) : null}
+        {e.alternates.length ? (
+          <div className="space-y-1">
+            <p className="text-xs text-muted-foreground">Switches week to week with</p>
+            <div className="flex flex-wrap gap-2">
+              {e.alternates.map((a) => (
+                <span key={a} className="flex items-center gap-1 rounded-full border border-border px-3 py-1 text-xs text-foreground">
+                  {a}
+                  <button
+                    type="button"
+                    aria-label={`Stop switching with ${a}`}
+                    className="text-muted-foreground"
+                    onClick={() => patchEx(di, ei, { alternates: e.alternates.filter((x) => x !== a) })}
+                  >
+                    ✕
+                  </button>
+                </span>
+              ))}
+            </div>
           </div>
-        </div>
+        ) : null}
 
         {/* Superset: closed unless you tap it (Phase 4.3.1). */}
         {supersetOpen.has(`${di}:${ei}`) ? (
@@ -760,9 +751,6 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
             </select>
           </label>
         </div>
-        <p className="text-xs text-muted-foreground">
-          {perSet ? "Add weight: added to every set once you hit each set's reps." : "Add weight: added once every set reaches the top of the rep range."}
-        </p>
         {e.notes ? <p className="text-xs text-muted-foreground">Note: {e.notes}</p> : null}
       </div>
     );
@@ -799,12 +787,12 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
     return (
       <ExercisePicker
         open
-        title={picker.kind === "swap" ? `Change ${e.name}` : `Another option for ${e.name}`}
-        subtitle={picker.kind === "swap" ? "Sets, reps and weights stay as they are." : "You'll pick one of the options each week."}
+        title={picker.kind === "swap" ? `Change ${e.name}` : `Switch ${e.name} weekly with…`}
+        subtitle={picker.kind === "swap" ? "Sets, reps and weights stay as they are." : "Each week you pick which one you do."}
         purpose="swap"
         anchor={e.name}
         dayExercises={picker.kind === "swap" ? names.filter((n) => n !== e.name) : [...names, ...e.alternates]}
-        confirmLabel={picker.kind === "swap" ? "Use this exercise" : "Add option"}
+        confirmLabel={picker.kind === "swap" ? "Use this exercise" : "Switch weekly"}
         onCancel={() => setPicker(null)}
         onPick={(x) => {
           if (picker.kind === "swap") patchEx(picker.di, picker.ei, { name: x.name, alternates: e.alternates.filter((a) => a !== x.name) });
@@ -894,21 +882,101 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
                         const partners = partnersOf(d.exercises, ei);
                         return (
                           <div key={key} className="rounded-xl border border-border">
-                            <button type="button" className="flex w-full items-start gap-2 p-3 text-left" aria-expanded={exOpen} onClick={() => setOpenEx((o) => toggle(o, key))}>
-                              <span className="min-w-0 flex-1">
-                                <span className="block text-sm font-semibold text-foreground">{e.name || "New exercise"}</span>
-                                <span className="block text-xs text-muted-foreground">
-                                  {e.setTargets || e.sets ? exerciseSummary(e) : "Not set up yet: tap to add sets and reps"}
-                                </span>
-                                {e.alternates.length ? <span className="block text-xs text-[var(--accent)]">↔ or {e.alternates.join(" / ")}, week by week</span> : null}
-                                {partners.length ? (
-                                  <span className="block text-xs text-[var(--accent)]">
-                                    ⛓ Superset with {partners.map((k) => d.exercises[k]?.name || `Exercise ${k + 1}`).join(", ")}
+                            <div className="relative">
+                              {/* The whole row opens and closes the exercise; the ✏️ sits on top of it, right after the name. */}
+                              <button
+                                type="button"
+                                className="absolute inset-0 rounded-xl"
+                                aria-expanded={exOpen}
+                                aria-label={`${e.name || "New exercise"}: ${exOpen ? "hide" : "show"} sets`}
+                                onClick={() => setOpenEx((o) => toggle(o, key))}
+                              />
+                              <div className="pointer-events-none relative flex items-start gap-2 p-3">
+                                <span className="min-w-0 flex-1">
+                                  <span className="flex items-center gap-1">
+                                    <span className="min-w-0 truncate text-sm font-semibold text-foreground">{e.name || "New exercise"}</span>
+                                    <button
+                                      type="button"
+                                      className="pointer-events-auto -my-2 flex size-10 shrink-0 items-center justify-center text-base"
+                                      aria-label={`Edit ${e.name || "exercise"}`}
+                                      aria-haspopup="menu"
+                                      aria-expanded={editMenu === key}
+                                      onClick={() => setEditMenu(editMenu === key ? null : key)}
+                                    >
+                                      ✏️
+                                    </button>
                                   </span>
-                                ) : null}
-                              </span>
-                              {chevron(exOpen)}
-                            </button>
+                                  <span className="block truncate text-xs text-muted-foreground">
+                                    {partners.length ? (
+                                      <>
+                                        <span aria-hidden title="In a superset">⛓ </span>
+                                        <span className="sr-only">In a superset. </span>
+                                      </>
+                                    ) : null}
+                                    {e.alternates.length ? (
+                                      <>
+                                        <span aria-hidden title="Switches weekly">↔ </span>
+                                        <span className="sr-only">Switches weekly. </span>
+                                      </>
+                                    ) : null}
+                                    {e.setTargets || e.sets ? exerciseSummary(e) : "Not set up yet: tap to add sets and reps"}
+                                  </span>
+                                </span>
+                                {chevron(exOpen)}
+                              </div>
+                              {editMenu === key ? (
+                                // Tapping anywhere else closes the menu.
+                                <div className="fixed inset-0 z-[15]" aria-hidden onClick={() => setEditMenu(null)} />
+                              ) : null}
+                              {editMenu === key ? (
+                                <div
+                                  role="menu"
+                                  aria-label={`Edit ${e.name || "exercise"}`}
+                                  className="absolute left-3 top-11 z-20 w-60 overflow-hidden rounded-xl border border-border bg-[var(--surface2)] shadow-xl"
+                                  onKeyDown={(ev) => {
+                                    if (ev.key === "Escape") setEditMenu(null);
+                                  }}
+                                >
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    autoFocus
+                                    className="block w-full px-4 py-3 text-left text-sm text-foreground"
+                                    onClick={() => {
+                                      setEditMenu(null);
+                                      setPicker({ kind: "swap", di, ei });
+                                    }}
+                                  >
+                                    Change exercise
+                                  </button>
+                                  {e.alternates.length < 4 ? (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      className="block w-full border-t border-border px-4 py-3 text-left text-sm text-foreground"
+                                      onClick={() => {
+                                        setEditMenu(null);
+                                        setPicker({ kind: "option", di, ei });
+                                      }}
+                                    >
+                                      Switch weekly with…
+                                      <span className="block text-xs text-muted-foreground">e.g. dumbbell one week, barbell the next</span>
+                                    </button>
+                                  ) : null}
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="block w-full border-t border-border px-4 py-3 text-left text-sm text-destructive"
+                                    onClick={() => {
+                                      setEditMenu(null);
+                                      setConfirm({ kind: "remove", di, ei });
+                                    }}
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              ) : null}
+                            </div>
                             {exOpen ? exerciseBody(di, ei, e, d) : null}
                           </div>
                         );
