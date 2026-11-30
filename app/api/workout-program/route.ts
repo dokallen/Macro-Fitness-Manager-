@@ -141,5 +141,7 @@ export async function POST(req: Request) {
     const { error: exErr } = await supabase.from("workout_program_exercises").insert(exercises);
     if (exErr) return fail(exErr.message);
   }
+  // The read it came from has done its job (Phase 4.2). Not fatal if this fails.
+  await supabase.from("workout_program_reads").delete().eq("user_id", user.id);
   return json({ programId: program.id });
 }

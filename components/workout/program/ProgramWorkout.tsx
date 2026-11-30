@@ -122,6 +122,8 @@ export function ProgramWorkout() {
   const [rest, setRest] = useState<{ signal: number; seconds: number | null }>({ signal: 0, seconds: null });
   const [busy, setBusy] = useState(false);
   const [replacing, setReplacing] = useState(false);
+  /** A new plan being read (or ready) in the background while this program runs (Phase 4.2). */
+  const [pendingRead, setPendingRead] = useState<"reading" | "ready" | null>(null);
   const [goal, setGoal] = useState<number | null>(null);
   const [workoutDays, setWorkoutDays] = useState<string[]>([]);
   const sessionPromise = useRef<Promise<string | null> | null>(null);
@@ -130,6 +132,17 @@ export function ProgramWorkout() {
     extrasRef.current = next;
     setExtras(next);
   };
+
+  /** Is a new plan being read (or ready) in the background? */
+  async function checkPendingRead() {
+    try {
+      const r = await fetch("/api/workout-program/parse", { cache: "no-store" });
+      const b = (r.ok ? await r.json() : null) as { status?: string } | null;
+      setPendingRead(b?.status === "reading" || b?.status === "ready" ? (b.status as "reading" | "ready") : null);
+    } catch {
+      setPendingRead(null);
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -154,6 +167,7 @@ export function ProgramWorkout() {
         .maybeSingle();
       setProgram(prog ?? null);
       if (!prog) return;
+      void checkPendingRead();
 
       const { data: dayRows } = await supabase
         .from("workout_program_days")
@@ -268,6 +282,13 @@ export function ProgramWorkout() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // While a new plan is being read, keep the banner current.
+  useEffect(() => {
+    if (pendingRead !== "reading" || replacing) return;
+    const t = setInterval(() => void checkPendingRead(), 5000);
+    return () => clearInterval(t);
+  }, [pendingRead, replacing]);
 
   const day = days.find((d) => d.id === dayId) ?? null;
   const todayExercises = useMemo(() => (dayId ? dayExercises(exercises, dayId, extras) : []), [exercises, dayId, extras]);
@@ -899,6 +920,16 @@ export function ProgramWorkout() {
         <p className="text-xs text-muted-foreground">
           {programDone ? `Program complete (${program.length_weeks} weeks) 🎉` : `Week ${week} of ${program.length_weeks}`}
         </p>
+        {pendingRead ? (
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-[var(--surface2)] px-3 py-2">
+            <span className="text-xs text-foreground">
+              {pendingRead === "ready" ? "📄 Your new plan is ready to review." : "📄 Coach is reading your new plan…"}
+            </span>
+            <Button type="button" size="sm" variant="outline" onClick={() => setReplacing(true)}>
+              {pendingRead === "ready" ? "Review" : "View"}
+            </Button>
+          </div>
+        ) : null}
         {userId ? (
           goal === null ? (
             <WeeklyGoalPicker userId={userId} goal={goal} onChange={setGoal} />

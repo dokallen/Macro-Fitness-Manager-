@@ -609,6 +609,50 @@ export type Database = {
           },
         ]
       }
+      workout_program_reads: {
+        Row: {
+          created_at: string
+          draft: Json | null
+          duration_ms: number | null
+          error: string
+          id: string
+          mode: string
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          draft?: Json | null
+          duration_ms?: number | null
+          error?: string
+          id?: string
+          mode: string
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          draft?: Json | null
+          duration_ms?: number | null
+          error?: string
+          id?: string
+          mode?: string
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workout_program_reads_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       workout_programs: {
         Row: {
           created_at: string

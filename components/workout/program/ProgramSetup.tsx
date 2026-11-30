@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -106,6 +106,12 @@ async function prepareFile(file: File): Promise<{ file: string } | { text: strin
   return { file: canvas.toDataURL("image/jpeg", 0.85) };
 }
 
+/** "0:42" for the reading progress line. */
+function fmtElapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
 /** Approximate bytes of a base64 data URL. */
 const dataUrlBytes = (d: string) => Math.floor(((d.length - d.indexOf(",") - 1) * 3) / 4);
 
@@ -129,6 +135,15 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  /** A read running in the background (Phase 4.2): when it started, for the progress line. */
+  const [reading, setReading] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const readingRef = useRef<number | null>(null);
+  readingRef.current = reading;
+  /** The read on screen (or running), one check at a time, and reads already dealt with. */
+  const readIdRef = useRef<string | null>(null);
+  const checking = useRef(false);
+  const handled = useRef(new Set<string>());
   const [draft, setDraft] = useState<ProgramDraft | null>(null);
   const [weeks, setWeeks] = useState("");
   const [reason, setReason] = useState("");
@@ -213,19 +228,85 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
           ...(data ? { file: data } : {}),
         }),
       });
-      const body = (await res.json().catch(() => ({}))) as { draft?: ProgramDraft; error?: string };
-      if (!res.ok || !body.draft) {
-        toast.error(body.error ?? "Couldn't read that plan.");
+      const body = (await res.json().catch(() => ({}))) as { readId?: string; error?: string };
+      if (!res.ok || !body.readId) {
+        toast.error(body.error ?? "Couldn't start reading that plan.");
         return;
       }
-      draftGen.current += 1;
-      setDraft(body.draft);
-      setView({ level: "overview" });
-      setWeeks("");
+      readIdRef.current = body.readId;
+      // The Coach reads in the background; the result is picked up below.
+      setReading(Date.now());
     } finally {
       setBusy(false);
     }
   }
+
+  /** Checks the background read: shows the plan when ready, the reason when it failed. */
+  const checkRead = useCallback(async () => {
+    if (checking.current) return;
+    checking.current = true;
+    try {
+      const res = await fetch("/api/workout-program/parse", { cache: "no-store" }).catch(() => null);
+      if (!res?.ok) return;
+      const body = (await res.json().catch(() => ({}))) as {
+        id?: string;
+        status?: "none" | "reading" | "ready" | "failed";
+        mode?: "upload" | "coach";
+        draft?: ProgramDraft;
+        error?: string;
+        startedAt?: string;
+      };
+      const id = body.id ?? null;
+      if (body.mode) setMode(body.mode);
+      if (body.status === "reading" && id) {
+        readIdRef.current = id;
+        setReading((r) => r ?? (body.startedAt ? new Date(body.startedAt).getTime() : Date.now()));
+      } else if (body.status === "ready" && body.draft && id) {
+        setReading(null);
+        if (handled.current.has(id)) return;
+        handled.current.add(id);
+        readIdRef.current = id;
+        draftGen.current += 1;
+        setDraft(body.draft);
+        setView({ level: "overview" });
+        setWeeks("");
+        toast.success("Your plan is ready to review.", { id: `read-${id}` });
+      } else if (body.status === "failed" && id) {
+        setReading(null);
+        if (handled.current.has(id)) return;
+        handled.current.add(id);
+        // Shown once, even if it failed while you were away; then it's cleared.
+        toast.error(body.error || "Couldn't read that plan.", { id: `read-${id}` });
+        void fetch(`/api/workout-program/parse?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      } else {
+        if (readingRef.current !== null) toast.error("Reading stopped. Try again.");
+        setReading(null);
+      }
+    } finally {
+      checking.current = false;
+    }
+  }, []);
+
+  // On opening: pick up a read that finished (or is still going) while away.
+  useEffect(() => {
+    void checkRead();
+  }, [checkRead]);
+
+  // While reading: check every few seconds, and right away when the screen comes back on.
+  useEffect(() => {
+    if (reading === null) return;
+    const poll = setInterval(() => void checkRead(), 3000);
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void checkRead();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(poll);
+      clearInterval(tick);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [reading, checkRead]);
 
   function patchDay(i: number, patch: Partial<ProgramDraft["days"][number]>) {
     setDraft((d) => (d ? { ...d, days: d.days.map((x, j) => (j === i ? { ...x, ...patch } : x)) } : d));
@@ -372,9 +453,20 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
             onChange={(e) => setText(e.target.value)}
           />
         )}
-        <Button type="button" disabled={busy} onClick={() => void read()}>
-          {busy ? "Reading…" : mode === "upload" ? "Read my plan" : "Build my plan"}
-        </Button>
+        {reading !== null ? (
+          <div className="space-y-1 rounded-lg bg-[var(--surface2)] px-3 py-2" role="status" aria-live="polite">
+            <p className="text-sm font-medium text-foreground">
+              {mode === "upload" ? "Coach is reading your plan" : "Coach is building your plan"}… {fmtElapsed(now - reading)}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Usually under a minute. You can lock your phone or leave this page: it keeps going, and your plan will be here when you come back.
+            </p>
+          </div>
+        ) : (
+          <Button type="button" disabled={busy} onClick={() => void read()}>
+            {busy ? "Sending…" : mode === "upload" ? "Read my plan" : "Build my plan"}
+          </Button>
+        )}
       </div>
     );
   }
@@ -397,6 +489,10 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
           draftGen.current += 1;
           setDraft(null);
           setView({ level: "overview" });
+          // Forget this read too, so it doesn't come back on the next visit.
+          const id = readIdRef.current;
+          readIdRef.current = null;
+          if (id) void fetch(`/api/workout-program/parse?id=${encodeURIComponent(id)}`, { method: "DELETE" });
         } else if (c?.kind === "remove") removeExercise(c.di, c.ei);
       }}
     />

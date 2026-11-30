@@ -7,8 +7,19 @@ const claude = vi.fn();
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createServerSupabaseClient: () => fake.client }));
 vi.mock("@/lib/coach-chat", () => ({ callCoachClaudeWithTools: (...a: unknown[]) => claude(...a) }));
+// Background work: collected so a test can wait for it.
+const background: Promise<unknown>[] = [];
+vi.mock("@/lib/supabase/user-token-client", () => ({ userTokenClient: async () => (fake.user ? fake.client : null) }));
+vi.mock("@vercel/functions", () => ({ waitUntil: (p: Promise<unknown>) => void background.push(p) }));
+const settle = async () => {
+  await Promise.all(background.splice(0));
+};
 
-import { POST as PARSE } from "@/app/api/workout-program/parse/route";
+import { DELETE, GET as READ_STATUS, POST as PARSE } from "@/app/api/workout-program/parse/route";
+import { expandProgramReply } from "@/lib/workouts/program-prompt";
+import { programDraftSchema } from "@/lib/workouts/program-schema";
+
+const CLEAR_READ = (id?: string) => DELETE(new Request(`http://x/api/workout-program/parse${id ? `?id=${id}` : ""}`, { method: "DELETE" }));
 import { POST as SAVE } from "@/app/api/workout-program/route";
 
 const ex = (name: string) => ({
@@ -41,6 +52,7 @@ const save = (body: Record<string, unknown>) =>
 beforeEach(() => {
   fake = createFakeSupabase({ user_preferences: [] });
   claude.mockReset();
+  background.length = 0;
 });
 
 describe("POST /api/workout-program (save)", () => {
@@ -145,35 +157,139 @@ describe("POST /api/workout-program (save)", () => {
   });
 });
 
-describe("POST /api/workout-program/parse", () => {
-  it("returns the draft Claude read, and saves nothing", async () => {
-    claude.mockResolvedValue({ text: "```json\n" + JSON.stringify(draft) + "\n```", toolUses: [] });
+describe("POST /api/workout-program/parse (background read, Phase 4.2)", () => {
+  const status = async () => (await READ_STATUS()).json();
+
+  it("replies at once, reads in the background, and keeps the result until reviewed", async () => {
+    let answer: (v: unknown) => void = () => {};
+    claude.mockReturnValue(new Promise((r) => (answer = r)));
     const res = await PARSE(req("http://x/api/workout-program/parse", { mode: "upload", text: "Mon: bench 3x8-12 ..." }));
-    expect(res.status).toBe(200);
-    expect((await res.json()).draft.name).toBe("Upper/Lower");
-    expect(fake.writes).toHaveLength(0);
+    expect(res.status).toBe(202);
+    const { readId } = await res.json();
+    expect(fake.tables.workout_program_reads).toEqual([expect.objectContaining({ id: readId, user_id: "user-1", status: "reading" })]);
+    expect((await status()).status).toBe("reading");
+    answer({ text: "```json\n" + JSON.stringify(draft) + "\n```", toolUses: [] });
+    await settle();
+    const done = await status();
+    expect(done.status).toBe("ready");
+    expect(done.draft.name).toBe("Upper/Lower");
+    expect(fake.tables.workout_program_reads[0]!.duration_ms).toEqual(expect.any(Number));
+    expect(fake.tables.workout_programs ?? []).toHaveLength(0);
     const args = claude.mock.calls[0][0] as { tools: unknown[]; system: string };
     expect(args.tools).toEqual([]);
+    expect(args.system).toContain("minified JSON");
+  });
+
+  it("fills out the compact reply: plan unit, fixed reps, per-set counts, defaults", async () => {
+    const compact = {
+      name: "Cut",
+      suggestedWeeks: 10,
+      weightUnit: "lbs",
+      days: [
+        { name: "Chest", exercises: [{ name: "Dumbbell Bench Press", setTargets: [{ reps: 8 }, { reps: 8 }, { reps: 6 }] }, { name: "Cable Crossover", sets: 4, repMin: 8 }] },
+        { name: "Rest", isRest: true },
+      ],
+    };
+    claude.mockResolvedValue({ text: JSON.stringify(compact), toolUses: [] });
+    await PARSE(req("http://x/p", { mode: "upload", text: "x" }));
+    await settle();
+    const { draft: d } = await status();
+    expect(d.days[0].exercises[0]).toMatchObject({ sets: 3, repMin: 6, repMax: 8, weightUnit: "lbs", notes: "", restSeconds: null, supersetGroup: null });
+    expect(d.days[0].exercises[0].setTargets).toEqual([{ reps: 8, weight: null }, { reps: 8, weight: null }, { reps: 6, weight: null }]);
+    expect(d.days[0].exercises[1]).toMatchObject({ sets: 4, repMin: 8, repMax: 8, setTargets: null });
+    expect(d.days[1]).toMatchObject({ isRest: true, exercises: [], focus: "" });
+  });
+
+  it("a new read replaces the old one", async () => {
+    claude.mockResolvedValue({ text: JSON.stringify(draft), toolUses: [] });
+    await PARSE(req("http://x/p", { mode: "upload", text: "x" }));
+    await PARSE(req("http://x/p", { mode: "coach", text: "y" }));
+    await settle();
+    expect(fake.tables.workout_program_reads).toHaveLength(1);
+    expect(fake.tables.workout_program_reads[0]).toMatchObject({ mode: "coach" });
   });
 
   it("sends an uploaded PDF as a document and a photo as an image", async () => {
     claude.mockResolvedValue({ text: JSON.stringify(draft), toolUses: [] });
     await PARSE(req("http://x/api/workout-program/parse", { mode: "upload", file: "data:application/pdf;base64,QUJD" }));
     await PARSE(req("http://x/api/workout-program/parse", { mode: "upload", file: "data:image/png;base64,QUJD" }));
+    await settle();
     const types = claude.mock.calls.map((c) => (c[0] as { messages: { content: { type: string }[] }[] }).messages[0].content[0].type);
     expect(types).toEqual(["document", "image"]);
   });
 
-  it("422 when the reply isn't a usable plan; 400 for an unsupported file", async () => {
+  it("an unusable reply or a failed call ends as failed with a plain message; 400 for an unsupported file", async () => {
     claude.mockResolvedValue({ text: "Sorry, I can't read that.", toolUses: [] });
-    expect((await PARSE(req("http://x/p", { mode: "upload", text: "x" }))).status).toBe(422);
+    await PARSE(req("http://x/p", { mode: "upload", text: "x" }));
+    await settle();
+    expect(await status()).toMatchObject({ status: "failed", error: expect.stringContaining("Couldn't read that plan") });
+    claude.mockRejectedValue(new Error("down"));
+    await PARSE(req("http://x/p", { mode: "upload", text: "x" }));
+    await settle();
+    expect(await status()).toMatchObject({ status: "failed", error: expect.stringContaining("Try again") });
     expect((await PARSE(req("http://x/p", { mode: "upload", file: "data:text/html;base64,QUJD" }))).status).toBe(400);
+  });
+
+  it("a read stuck past the time limit is reported as failed", async () => {
+    fake = createFakeSupabase({
+      user_preferences: [],
+      workout_program_reads: [{ id: "r1", user_id: "user-1", mode: "upload", status: "reading", created_at: "2026-11-30T10:00:00Z" }],
+    });
+    expect(await status()).toMatchObject({ status: "failed", error: expect.stringContaining("too long") });
+    expect(fake.tables.workout_program_reads[0]).toMatchObject({ status: "failed" });
+  });
+
+  it("clearing one read by id never removes a newer one", async () => {
+    claude.mockResolvedValue({ text: JSON.stringify(draft), toolUses: [] });
+    const first = (await (await PARSE(req("http://x/p", { mode: "upload", text: "x" }))).json()).readId;
+    await PARSE(req("http://x/p", { mode: "upload", text: "y" }));
+    await settle();
+    await CLEAR_READ(first);
+    expect((await status()).status).toBe("ready");
+  });
+
+  it("start over and saving the program clear the read", async () => {
+    claude.mockResolvedValue({ text: JSON.stringify(draft), toolUses: [] });
+    await PARSE(req("http://x/p", { mode: "upload", text: "x" }));
+    await settle();
+    expect((await CLEAR_READ()).status).toBe(200);
+    expect((await status()).status).toBe("none");
+    await PARSE(req("http://x/p", { mode: "upload", text: "x" }));
+    await settle();
+    await save({});
+    expect((await status()).status).toBe("none");
   });
 
   it("requires sign-in", async () => {
     fake = createFakeSupabase({}, null);
     expect((await PARSE(req("http://x/p", { mode: "coach", text: "x" }))).status).toBe(401);
+    expect((await READ_STATUS()).status).toBe(401);
+    expect((await CLEAR_READ()).status).toBe(401);
     expect((await save({})).status).toBe(401);
+  });
+});
+
+describe("expandProgramReply edge cases", () => {
+  const parse = (x: unknown) => programDraftSchema.safeParse(expandProgramReply(x));
+  const plan = (exercise: Record<string, unknown>) => ({ name: "P", suggestedWeeks: 8, days: [{ name: "D", exercises: [exercise] }] });
+
+  it("keeps a full-format reply as it was", () => {
+    const r = parse(draft);
+    expect(r.success && r.data.days[0]!.exercises[0]).toMatchObject({ sets: 3, repMin: 8, repMax: 12, weightUnit: "lbs" });
+  });
+  it("repMax alone means a fixed count", () => {
+    const r = parse(plan({ name: "Curl", sets: 3, repMax: 10 }));
+    expect(r.success && r.data.days[0]!.exercises[0]).toMatchObject({ repMin: 10, repMax: 10 });
+  });
+  it("per-set targets win over a conflicting range", () => {
+    const r = parse(plan({ name: "Squat", sets: 5, repMin: 12, setTargets: [{ reps: 10 }, { reps: 8 }, { reps: 6 }] }));
+    expect(r.success && r.data.days[0]!.exercises[0]).toMatchObject({ sets: 3, repMin: 6, repMax: 10 });
+  });
+  it("rejects a set without reps, a normal exercise without sets, and non-objects", () => {
+    expect(parse(plan({ name: "Row", setTargets: [{ reps: 8 }, { weight: 100 }] })).success).toBe(false);
+    expect(parse(plan({ name: "Row", repMin: 8 })).success).toBe(false);
+    expect(parse("nope").success).toBe(false);
+    expect(parse(null).success).toBe(false);
   });
 });
 

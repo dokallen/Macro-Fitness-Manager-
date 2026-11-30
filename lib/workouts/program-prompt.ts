@@ -2,29 +2,34 @@ import type { ClaudeContentBlock } from "@/lib/coach-chat";
 
 /** The prompt that turns an uploaded plan or a description into a program draft (Phase 3). */
 
+/**
+ * The reply shape (Phase 4.2: compact). Fields marked optional are left out
+ * when empty; expandProgramReply fills them back in. A shorter reply is what
+ * makes reading a plan fast: the time goes into writing the answer.
+ */
 export const PROGRAM_JSON_SHAPE = `{
-  "name": "string",
-  "description": "string",
+  "name": string,
+  "description": string (one short sentence),
   "suggestedWeeks": number,
-  "progressionNote": "string",
+  "progressionNote": string (one or two short sentences),
+  "weightUnit": "lbs" | "kg" | "" (once, for the whole plan),
   "days": [
     {
-      "name": "string",
-      "focus": "string",
-      "isRest": boolean,
-      "exercises": [
+      "name": string,
+      "focus"?: string,
+      "isRest"?: true,
+      "exercises"?: [
         {
-          "name": "string (standard exercise name, e.g. \\"Dumbbell Bench Press\\")",
-          "sets": number,
-          "repMin": number,
-          "repMax": number,
-          "restSeconds": number or null,
-          "increment": number or null,
-          "startWeight": number or null,
-          "weightUnit": "lbs" | "kg" | "",
-          "notes": "string",
-          "setTargets": [{ "reps": number, "weight": number or null }] or null,
-          "supersetGroup": number or null
+          "name": string (standard exercise name, e.g. "Dumbbell Bench Press"),
+          "sets": number (leave out only when setTargets is given),
+          "repMin": number (leave out only when setTargets is given),
+          "repMax"?: number (only for a range),
+          "setTargets"?: [{ "reps": number, "weight"?: number }],
+          "restSeconds"?: number,
+          "increment"?: number,
+          "startWeight"?: number,
+          "notes"?: string,
+          "supersetGroup"?: number
         }
       ]
     }
@@ -39,18 +44,62 @@ export function buildProgramSystemPrompt(mode: "upload" | "coach"): string {
       : "The user described what they want. Design a sensible plan for their goal, schedule and equipment.",
     "Rules:",
     "- Use a standard, specific name for each exercise (equipment + movement, e.g. \"Barbell Back Squat\", \"Cable Lat Pulldown\"), so a form video can be found for it.",
-    "- Reps: a fixed number becomes repMin = repMax. A range like 8-12 becomes repMin 8, repMax 12.",
-    "- increment: how much weight to add once every set reaches repMax. Base it on the exercise (smaller for upper body and isolation, larger for lower body) and the user's profile. null for bodyweight or timed work.",
-    "- startWeight: only if the plan states one; otherwise null (the user finds it in the first session).",
-    "- setTargets: only when the sets differ from each other (e.g. a pyramid 10/8/6, or different weights per set): one entry per set with its reps and weight (weight null if not stated). Then sets = the number of entries, repMin/repMax = the lowest/highest reps. Otherwise null.",
-    "- supersetGroup: exercises done back to back as a superset (e.g. A1/A2, \"superset\", \"SS\", or grouped with letters) share the same number (1, 2, 3... within a day) and are listed next to each other. Exercises done on their own: null." + (mode === "coach" ? " Use supersets only when they suit the user's goal, time or request." : " Only mark supersets the plan shows."),
+    "- Reps: a fixed number is repMin only (e.g. \"repMin\":8). A range like 8-12 is repMin 8, repMax 12.",
+    "- setTargets: only when the sets differ from each other (e.g. a pyramid 10/8/6, or different weights per set): one entry per set with its reps, and weight only if stated. Then leave out sets, repMin and repMax.",
+    "- increment: how much weight to add once every set reaches the top reps. Base it on the exercise (smaller for upper body and isolation, larger for lower body) and the user's profile. Leave it out for bodyweight or timed work.",
+    "- startWeight: only if the plan states one.",
+    "- restSeconds: only if the plan states one" + (mode === "coach" ? " or you are designing the plan." : "."),
+    "- supersetGroup: exercises done back to back as a superset (e.g. A1/A2, \"superset\", \"SS\", or grouped with letters) share the same number (1, 2, 3... within a day) and are listed next to each other. Leave it out for exercises done on their own." + (mode === "coach" ? " Use supersets only when they suit the user's goal, time or request." : " Only mark supersets the plan shows."),
+    "- notes: only for something the plan says about that exercise (e.g. a weekly swap or a substitute), in a few words.",
     "- weightUnit: the user's unit from their profile when known, else \"\".",
     "- suggestedWeeks: how long to follow this plan before changing it (typically 6–12 weeks), based on the plan and the user's goal.",
-    "- progressionNote: one or two plain sentences: build reps within the range, add the increment when every set hits the top, and when to expect a lighter week if any.",
-    "- Mark rest days with isRest true and no exercises.",
-    "Reply with ONLY the JSON, no other text, in exactly this shape:",
+    "- progressionNote: build reps within the range, add the increment when every set hits the top, and when to expect a lighter week if any.",
+    "- Rest days: {\"name\":...,\"isRest\":true} with no exercises.",
+    "- Leave out every optional field (marked ?) that would be empty, null, false or 0. Always give sets and repMin unless setTargets is given.",
+    "Reply with ONLY minified JSON on one line (no spaces, line breaks or other text), in this shape:",
     PROGRAM_JSON_SHAPE,
   ].join("\n");
+}
+
+/**
+ * Fills the compact reply back out (Phase 4.2): the plan's weight unit on
+ * every exercise, a fixed rep count as repMin = repMax, and the set count and
+ * rep range from per-set targets (which win over any sets/repMin/repMax
+ * given). Everything else missing gets the schema's
+ * default. Anything that isn't the expected shape is passed through for the
+ * schema to reject.
+ */
+export function expandProgramReply(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const plan = raw as Record<string, unknown>;
+  const unit = typeof plan.weightUnit === "string" ? plan.weightUnit : "";
+  if (!Array.isArray(plan.days)) return raw;
+  const days = plan.days.map((d) => {
+    if (!d || typeof d !== "object" || !Array.isArray((d as { exercises?: unknown }).exercises)) return d;
+    const day = d as Record<string, unknown> & { exercises: unknown[] };
+    return {
+      ...day,
+      exercises: day.exercises.map((e) => {
+        if (!e || typeof e !== "object") return e;
+        const x = { ...(e as Record<string, unknown>) };
+        if (x.weightUnit === undefined) x.weightUnit = unit;
+        const targets = Array.isArray(x.setTargets) ? (x.setTargets as { reps?: unknown }[]) : null;
+        const targetReps = targets?.map((t) => t?.reps).filter((r): r is number => typeof r === "number") ?? [];
+        // Per-set targets decide the set count and rep range (as when saving).
+        if (targets && targetReps.length === targets.length && targets.length > 0) {
+          x.sets = targets.length;
+          x.repMin = Math.min(...targetReps);
+          x.repMax = Math.max(...targetReps);
+        }
+        if (x.repMax === undefined && typeof x.repMin === "number") x.repMax = x.repMin;
+        if (x.repMin === undefined && typeof x.repMax === "number") x.repMin = x.repMax;
+        return x;
+      }),
+    };
+  });
+  const { weightUnit: _unit, ...rest } = plan;
+  void _unit;
+  return { ...rest, days };
 }
 
 export function buildProgramUserText(profile: Record<string, string | number>, text: string | null): string {

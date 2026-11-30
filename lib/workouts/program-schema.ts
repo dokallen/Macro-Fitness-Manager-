@@ -4,7 +4,7 @@ import { z } from "zod";
 /** One planned set: its own reps and (optional) weight. */
 export const setTargetSchema = z.object({
   reps: z.number().int().min(1).max(100),
-  weight: z.number().min(0).max(2000).nullable(),
+  weight: z.number().min(0).max(2000).nullable().default(null),
 });
 export type SetTarget = z.infer<typeof setTargetSchema>;
 
@@ -14,11 +14,12 @@ export const programExerciseSchema = z
     sets: z.number().int().min(1).max(20),
     repMin: z.number().int().min(1).max(100),
     repMax: z.number().int().min(1).max(100),
-    restSeconds: z.number().int().min(0).max(1800).nullable(),
-    increment: z.number().positive().max(100).nullable(),
-    startWeight: z.number().min(0).max(2000).nullable(),
-    weightUnit: z.string().trim().max(10),
-    notes: z.string().trim().max(300),
+    // Left out by the Coach when empty (Phase 4.2: shorter replies read faster).
+    restSeconds: z.number().int().min(0).max(1800).nullable().default(null),
+    increment: z.number().positive().max(100).nullable().default(null),
+    startWeight: z.number().min(0).max(2000).nullable().default(null),
+    weightUnit: z.string().trim().max(10).default(""),
+    notes: z.string().trim().max(300).default(""),
     /** Optional per-set targets (Phase 3.11). Null = sets x rep range. */
     setTargets: z.array(setTargetSchema).min(1).max(20).nullable().default(null),
     /** Exercises of a day with the same number are one superset (Phase 4.1). Null = on its own. */
@@ -32,17 +33,17 @@ export const programExerciseSchema = z
 
 export const programDaySchema = z.object({
   name: z.string().trim().min(1).max(60),
-  focus: z.string().trim().max(120),
-  isRest: z.boolean(),
-  exercises: z.array(programExerciseSchema).max(30),
+  focus: z.string().trim().max(120).default(""),
+  isRest: z.boolean().default(false),
+  exercises: z.array(programExerciseSchema).max(30).default([]),
 });
 
 export const programDraftSchema = z.object({
   name: z.string().trim().min(1).max(80),
-  description: z.string().trim().max(600),
+  description: z.string().trim().max(600).default(""),
   /** The Coach's suggestion; the user confirms or changes it. */
   suggestedWeeks: z.number().int().min(1).max(52),
-  progressionNote: z.string().trim().max(600),
+  progressionNote: z.string().trim().max(600).default(""),
   days: z.array(programDaySchema).min(1).max(14),
 });
 
