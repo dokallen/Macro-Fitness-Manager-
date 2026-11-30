@@ -23,7 +23,8 @@ export const PROGRAM_JSON_SHAPE = `{
           "startWeight": number or null,
           "weightUnit": "lbs" | "kg" | "",
           "notes": "string",
-          "setTargets": [{ "reps": number, "weight": number or null }] or null
+          "setTargets": [{ "reps": number, "weight": number or null }] or null,
+          "supersetGroup": number or null
         }
       ]
     }
@@ -42,6 +43,7 @@ export function buildProgramSystemPrompt(mode: "upload" | "coach"): string {
     "- increment: how much weight to add once every set reaches repMax. Base it on the exercise (smaller for upper body and isolation, larger for lower body) and the user's profile. null for bodyweight or timed work.",
     "- startWeight: only if the plan states one; otherwise null (the user finds it in the first session).",
     "- setTargets: only when the sets differ from each other (e.g. a pyramid 10/8/6, or different weights per set): one entry per set with its reps and weight (weight null if not stated). Then sets = the number of entries, repMin/repMax = the lowest/highest reps. Otherwise null.",
+    "- supersetGroup: exercises done back to back as a superset (e.g. A1/A2, \"superset\", \"SS\", or grouped with letters) share the same number (1, 2, 3... within a day) and are listed next to each other. Exercises done on their own: null." + (mode === "coach" ? " Use supersets only when they suit the user's goal, time or request." : " Only mark supersets the plan shows."),
     "- weightUnit: the user's unit from their profile when known, else \"\".",
     "- suggestedWeeks: how long to follow this plan before changing it (typically 6–12 weeks), based on the plan and the user's goal.",
     "- progressionNote: one or two plain sentences: build reps within the range, add the increment when every set hits the top, and when to expect a lighter week if any.",

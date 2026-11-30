@@ -38,6 +38,8 @@ export type CoachProgram = {
       increment: number | null;
       unit: string;
       setTargets?: { reps: number; weight: number | null }[] | null;
+      /** Same number on a day = one superset (Phase 4.1). */
+      supersetGroup?: number | null;
     }[];
   }[];
 };
@@ -89,6 +91,7 @@ export function buildWorkoutCoachContext(input: {
       }`
     );
     if (program.progressionNote) lines.push(`- Progression note: ${q(program.progressionNote)}`);
+    lines.push("- Exercises marked [superset N] on the same day are done back to back as one superset, resting after each round.");
     lines.push("- Progression rule in the app: each exercise has a rep range; when every set reaches the top, add that exercise's increment next time and restart at the bottom of the range.");
     for (const d of program.days) {
       if (d.isRest) {
@@ -104,7 +107,7 @@ export function buildWorkoutCoachContext(input: {
                 : `${e.sets}x${reps(e.repMin, e.repMax)}`
             }${e.restSeconds ? ` rest ${e.restSeconds}s` : ""}${
               e.increment ? ` +${e.increment}${e.unit ? ` ${e.unit}` : ""}` : ""
-            }`
+            }${e.supersetGroup ? ` [superset ${e.supersetGroup}]` : ""}`
         )
         .join("; ");
       lines.push(`  Day ${d.position} ${q(d.name)}: ${ex || "(no exercises)"}`);
@@ -184,7 +187,7 @@ export async function loadWorkoutCoachContext(
     const { data: exs, error: eErr } = ids.length
       ? await supabase
           .from("workout_program_exercises")
-          .select("day_id, position, name, target_sets, rep_min, rep_max, rest_seconds, increment, weight_unit, set_targets")
+          .select("day_id, position, name, target_sets, rep_min, rep_max, rest_seconds, increment, weight_unit, set_targets, superset_group")
           .in("day_id", ids)
           .order("position")
       : { data: [], error: null };
@@ -210,6 +213,7 @@ export async function loadWorkoutCoachContext(
             increment: e.increment,
             unit: e.weight_unit,
             setTargets: parseSetTargets(e.set_targets),
+            supersetGroup: e.superset_group,
           })),
       })),
     };

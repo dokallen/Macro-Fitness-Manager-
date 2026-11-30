@@ -27,6 +27,23 @@ const sessions = [
 ];
 
 describe("Coach training context", () => {
+  it("marks supersets", () => {
+    const withSs: CoachProgram = {
+      ...program,
+      days: [
+        {
+          ...program.days[0]!,
+          exercises: [
+            { name: "Front Squat", sets: 3, repMin: 12, repMax: 12, restSeconds: null, increment: null, unit: "", supersetGroup: 1 },
+            { name: "Lunges", sets: 3, repMin: 10, repMax: 10, restSeconds: null, increment: null, unit: "", supersetGroup: 1 },
+          ],
+        },
+      ],
+    };
+    const t = buildWorkoutCoachContext({ goal: 2, today: "2026-11-28", sessions: [], program: withSs });
+    expect(t).toContain('"Front Squat" 3x12 [superset 1]; "Lunges" 3x10 [superset 1]');
+  });
+
   it("has the goal and streak, the program, the next day and recent sets", () => {
     const t = buildWorkoutCoachContext({ goal: 2, today: "2026-11-28", sessions, program });
     expect(t).toContain("Weekly workout goal: 2 day(s)/week (Mon-Sun). This week: 2/2 (met). Streak: 1 week(s).");

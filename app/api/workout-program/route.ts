@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { saveProgramSchema } from "@/lib/workouts/program-schema";
+import { normalizeSupersets } from "@/lib/workouts/superset";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -119,7 +120,7 @@ export async function POST(req: Request) {
   const exercises = draft.days.flatMap((d, i) =>
     d.isRest
       ? []
-      : d.exercises.map((e, j) => ({
+      : normalizeSupersets(d.exercises).map((e, j) => ({
           day_id: dayId.get(i + 1)!,
           position: j + 1,
           name: e.name,
@@ -133,6 +134,7 @@ export async function POST(req: Request) {
           start_weight: e.startWeight,
           weight_unit: e.weightUnit,
           notes: e.notes,
+          superset_group: e.supersetGroup,
         }))
   );
   if (exercises.length) {

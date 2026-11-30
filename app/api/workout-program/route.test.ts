@@ -178,6 +178,28 @@ describe("POST /api/workout-program/parse", () => {
 });
 
 describe("per-set targets (Phase 3.11)", () => {
+  it("saves supersets; a superset of one is saved as a normal exercise", async () => {
+    const withSs = {
+      ...draft,
+      days: [
+        {
+          name: "Legs",
+          focus: "",
+          isRest: false,
+          exercises: [
+            { ...ex("Front Squat"), supersetGroup: 4 },
+            { ...ex("Walking Lunge"), supersetGroup: 4 },
+            { ...ex("Leg Curl"), supersetGroup: 7 },
+            { ...ex("Crunch"), supersetGroup: "A1" },
+          ],
+        },
+      ],
+    };
+    const res = await SAVE(req("http://x/api/workout-program", { draft: withSs, source: "upload", lengthWeeks: 8, startDate: "2026-11-30" }));
+    expect(res.status).toBe(200);
+    expect(fake.tables.workout_program_exercises.map((e) => e.superset_group)).toEqual([1, 1, null, null]);
+  });
+
   it("saves each set's reps and weight; set count and range follow them", async () => {
     const withSets = {
       ...draft,

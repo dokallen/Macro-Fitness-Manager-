@@ -21,6 +21,12 @@ export const programExerciseSchema = z
     notes: z.string().trim().max(300),
     /** Optional per-set targets (Phase 3.11). Null = sets x rep range. */
     setTargets: z.array(setTargetSchema).min(1).max(20).nullable().default(null),
+    /** Exercises of a day with the same number are one superset (Phase 4.1). Null = on its own. */
+    /** Anything that isn't a whole number 1–30 (missing, 0, "A1") counts as no superset. */
+    supersetGroup: z.preprocess(
+      (v) => (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 30 ? v : null),
+      z.number().int().min(1).max(30).nullable()
+    ),
   })
   .refine((e) => e.repMin <= e.repMax, { message: "repMin must be ≤ repMax", path: ["repMin"] });
 

@@ -9,6 +9,7 @@ import { localDateString } from "@/lib/coach-actions/dates";
 import { exerciseSummary } from "@/lib/workouts/exercise-summary";
 import { sniffFileKind } from "@/lib/workouts/file-kind";
 import type { ProgramDraft, ProgramExerciseDraft } from "@/lib/workouts/program-schema";
+import { linkSuperset } from "@/lib/workouts/superset";
 
 /** Upload cap after shrinking (server limit is ~3 MB; Vercel's request limit is 4.5 MB). */
 const MAX_UPLOAD_BYTES = 3 * 1024 * 1024;
@@ -20,7 +21,14 @@ const num = "h-9 w-16 rounded-md border border-border bg-transparent px-1 text-c
 
 /** A new blank exercise. 0 = not filled in yet (shown empty; must be set before saving). */
 function emptyExercise(): ProgramExerciseDraft {
-  return { name: "", sets: 0, repMin: 0, repMax: 0, restSeconds: null, increment: null, startWeight: null, weightUnit: "", notes: "", setTargets: null };
+  return { name: "", sets: 0, repMin: 0, repMax: 0, restSeconds: null, increment: null, startWeight: null, weightUnit: "", notes: "", setTargets: null, supersetGroup: null };
+}
+
+/** The other exercises of the day in the same superset (Phase 4.1). */
+function partnersOf(list: readonly ProgramExerciseDraft[], i: number): number[] {
+  const g = list[i]?.supersetGroup ?? null;
+  if (g === null) return [];
+  return list.flatMap((e, k) => (k !== i && e.supersetGroup === g ? [k] : []));
 }
 
 /** Most text the parse route accepts (pasted + extracted). */
@@ -418,6 +426,36 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
           <span className="text-xs text-muted-foreground">Exercise</span>
           <input className={input} value={e.name} onChange={(ev) => patchEx(view.di, view.ei, { name: ev.target.value })} />
         </label>
+        <label className="block space-y-1">
+          <span className="text-xs text-muted-foreground">Superset with</span>
+          <select
+            className={input}
+            aria-label="Superset with"
+            value={String(partnersOf(day.exercises, view.ei)[0] ?? "")}
+            onChange={(ev) => {
+              const j = ev.target.value === "" ? null : Number(ev.target.value);
+              patchDay(view.di, { exercises: linkSuperset(day.exercises, view.ei, j) });
+            }}
+          >
+            <option value="">None: done on its own</option>
+            {day.exercises.map((o, k) =>
+              k === view.ei ? null : (
+                <option key={k} value={k}>
+                  {o.name || `Exercise ${k + 1}`}
+                </option>
+              )
+            )}
+          </select>
+          {partnersOf(day.exercises, view.ei).length ? (
+            <span className="block text-xs text-muted-foreground">
+              Done back to back with{" "}
+              {partnersOf(day.exercises, view.ei)
+                .map((k) => day.exercises[k]?.name || `Exercise ${k + 1}`)
+                .join(" and ")}
+              , resting after each round.
+            </span>
+          ) : null}
+        </label>
 
         <div className="flex gap-2" aria-label="How the sets are planned">
           <Button
@@ -593,6 +631,11 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
                 <span className="block text-xs text-muted-foreground">
                   {e.setTargets || e.sets ? exerciseSummary(e) : "Not set up yet: tap to add sets and reps"}
                 </span>
+                {partnersOf(d.exercises, ei).length ? (
+                  <span className="block text-xs text-[var(--accent)]">
+                    ⛓ Superset with {partnersOf(d.exercises, ei).map((k) => d.exercises[k]?.name || `Exercise ${k + 1}`).join(", ")}
+                  </span>
+                ) : null}
               </button>
             ))}
             <Button

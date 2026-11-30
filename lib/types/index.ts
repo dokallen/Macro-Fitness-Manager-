@@ -562,6 +562,7 @@ export type Database = {
           rep_min: number
           rest_seconds: number | null
           set_targets: Json | null
+          superset_group: number | null
           start_weight: number | null
           target_sets: number
           weight_unit: string
@@ -577,6 +578,7 @@ export type Database = {
           rep_min: number
           rest_seconds?: number | null
           set_targets?: Json | null
+          superset_group?: number | null
           start_weight?: number | null
           target_sets: number
           weight_unit?: string
@@ -592,6 +594,7 @@ export type Database = {
           rep_min?: number
           rest_seconds?: number | null
           set_targets?: Json | null
+          superset_group?: number | null
           start_weight?: number | null
           target_sets?: number
           weight_unit?: string
@@ -661,6 +664,7 @@ export type Database = {
       }
       workout_sessions: {
         Row: {
+          extra_exercises: Json
           id: string
           logged_at: string
           notes: string | null
@@ -669,6 +673,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          extra_exercises?: Json
           id?: string
           logged_at?: string
           notes?: string | null
@@ -677,6 +682,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          extra_exercises?: Json
           id?: string
           logged_at?: string
           notes?: string | null
@@ -712,6 +718,7 @@ export type Database = {
         Row: {
           exercise_name: string
           id: string
+          notes: string
           reps: number
           session_id: string
           set_number: number | null
@@ -722,6 +729,7 @@ export type Database = {
         Insert: {
           exercise_name: string
           id?: string
+          notes?: string
           reps: number
           session_id: string
           set_number?: number | null
@@ -732,6 +740,7 @@ export type Database = {
         Update: {
           exercise_name?: string
           id?: string
+          notes?: string
           reps?: number
           session_id?: string
           set_number?: number | null
