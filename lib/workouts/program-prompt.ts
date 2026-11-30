@@ -29,6 +29,7 @@ export const PROGRAM_JSON_SHAPE = `{
           "increment"?: number,
           "startWeight"?: number,
           "notes"?: string,
+          "alternates"?: [string],
           "supersetGroup"?: number
         }
       ]
@@ -50,7 +51,8 @@ export function buildProgramSystemPrompt(mode: "upload" | "coach"): string {
     "- startWeight: only if the plan states one.",
     "- restSeconds: only if the plan states one" + (mode === "coach" ? " or you are designing the plan." : "."),
     "- supersetGroup: exercises done back to back as a superset (e.g. A1/A2, \"superset\", \"SS\", or grouped with letters) share the same number (1, 2, 3... within a day) and are listed next to each other. Leave it out for exercises done on their own." + (mode === "coach" ? " Use supersets only when they suit the user's goal, time or request." : " Only mark supersets the plan shows."),
-    "- notes: only for something the plan says about that exercise (e.g. a weekly swap or a substitute), in a few words.",
+    "- alternates: when the plan says to switch an exercise with another one week to week (e.g. \"switch dumbbell bench press with barbell bench\"), give the other version(s) here by standard name. The user picks one each week.",
+    "- notes: only for something else the plan says about that exercise (e.g. a substitute if they can't do it), in a few words.",
     "- weightUnit: the user's unit from their profile when known, else \"\".",
     "- suggestedWeeks: how long to follow this plan before changing it (typically 6–12 weeks), based on the plan and the user's goal.",
     "- progressionNote: build reps within the range, add the increment when every set hits the top, and when to expect a lighter week if any.",

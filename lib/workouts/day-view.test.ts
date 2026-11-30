@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dayExercises, extraId, planAnchor, type PlanExercise } from "@/lib/workouts/day-view";
+import { dayExercises, extraId, planAnchor, weekChoice, type PlanExercise } from "@/lib/workouts/day-view";
 import { buildBlocks, type ExtraExercise } from "@/lib/workouts/superset";
 
 const plan = (id: string, position: number, superset_group: number | null = null, day_id = "d1"): PlanExercise => ({
@@ -18,6 +18,7 @@ const plan = (id: string, position: number, superset_group: number | null = null
   notes: "",
   set_targets: null,
   superset_group,
+  alternates: [],
 });
 const extra = (key: string, anchor: string): ExtraExercise => ({ key, name: key, sets: 3, reps: 10, weight: null, unit: "lbs", anchor });
 
@@ -46,6 +47,22 @@ describe("dayExercises", () => {
   it("an added exercise whose anchor is gone stands alone", () => {
     const out = dayExercises([plan("a", 1)], "d1", [extra("c", "missing")]);
     expect(out.map((e) => e.group)).toEqual([null, null]);
+  });
+});
+
+describe("weekChoice", () => {
+  const opts = ["Dumbbell Bench Press", "Barbell Bench Press"];
+  it("a locked week wins, then what's picked, then the next after last week, then the first", () => {
+    expect(weekChoice(opts, "Barbell Bench Press", "Dumbbell Bench Press", undefined)).toBe("Barbell Bench Press");
+    expect(weekChoice(opts, undefined, "Barbell Bench Press", "Barbell Bench Press")).toBe("Barbell Bench Press");
+    expect(weekChoice(opts, undefined, undefined, "Dumbbell Bench Press")).toBe("Barbell Bench Press");
+    expect(weekChoice(opts, undefined, undefined, "Barbell Bench Press")).toBe("Dumbbell Bench Press");
+    expect(weekChoice(opts, undefined, undefined, undefined)).toBe("Dumbbell Bench Press");
+    expect(weekChoice(opts, undefined, "Not an option", "Gone")).toBe("Dumbbell Bench Press");
+  });
+  it("exercises list their options, plan name first", () => {
+    const out = dayExercises([{ ...plan("a", 1), alternates: ["Barbell A"] }], "d1", []);
+    expect(out[0]!.options).toEqual(["A", "Barbell A"]);
   });
 });
 

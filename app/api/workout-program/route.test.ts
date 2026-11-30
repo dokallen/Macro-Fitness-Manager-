@@ -316,6 +316,26 @@ describe("per-set targets (Phase 3.11)", () => {
     expect(fake.tables.workout_program_exercises.map((e) => e.superset_group)).toEqual([1, 1, null, null]);
   });
 
+  it("saves weekly versions; extra or bad ones are dropped, not the plan", async () => {
+    const withAlt = {
+      ...draft,
+      days: [
+        {
+          name: "Chest",
+          focus: "",
+          isRest: false,
+          exercises: [
+            { ...ex("Dumbbell Bench Press"), alternates: ["Barbell Bench Press"] },
+            { ...ex("Incline Press"), alternates: ["A", "B", "", 7, "C", "D", "E"] },
+          ],
+        },
+      ],
+    };
+    const res = await SAVE(req("http://x/api/workout-program", { draft: withAlt, source: "upload", lengthWeeks: 8, startDate: "2026-11-30" }));
+    expect(res.status).toBe(200);
+    expect(fake.tables.workout_program_exercises.map((e) => e.alternates)).toEqual([["Barbell Bench Press"], ["A", "B", "C", "D"]]);
+  });
+
   it("saves each set's reps and weight; set count and range follow them", async () => {
     const withSets = {
       ...draft,

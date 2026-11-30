@@ -24,6 +24,21 @@ export const programExerciseSchema = z
     setTargets: z.array(setTargetSchema).min(1).max(20).nullable().default(null),
     /** Exercises of a day with the same number are one superset (Phase 4.1). Null = on its own. */
     /** Anything that isn't a whole number 1–30 (missing, 0, "A1") counts as no superset. */
+    /**
+     * Other versions to do instead, one per program week (e.g. the barbell
+     * version of a dumbbell press). The name above is the first option (Phase 4.3).
+     */
+    alternates: z.preprocess(
+      // Lenient: keep up to 4 usable names rather than reject the whole plan.
+      (v) =>
+        Array.isArray(v)
+          ? v
+              .filter((a): a is string => typeof a === "string" && a.trim().length > 0 && a.trim().length <= 80)
+              .map((a) => a.trim())
+              .slice(0, 4)
+          : [],
+      z.array(z.string().min(1).max(80)).max(4)
+    ),
     supersetGroup: z.preprocess(
       (v) => (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 30 ? v : null),
       z.number().int().min(1).max(30).nullable()

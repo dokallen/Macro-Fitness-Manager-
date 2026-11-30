@@ -5,6 +5,8 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { NumberStepper } from "@/components/ui/number-stepper";
+import { ExercisePicker } from "@/components/workout/program/ExercisePicker";
 import { localDateString } from "@/lib/coach-actions/dates";
 import { exerciseSummary } from "@/lib/workouts/exercise-summary";
 import { sniffFileKind } from "@/lib/workouts/file-kind";
@@ -17,11 +19,10 @@ const MAX_PHOTO_SIDE = 1600;
 
 const input =
   "h-9 w-full rounded-md border border-border bg-transparent px-2 text-sm text-foreground";
-const num = "h-9 w-16 rounded-md border border-border bg-transparent px-1 text-center text-sm text-foreground";
 
 /** A new blank exercise. 0 = not filled in yet (shown empty; must be set before saving). */
 function emptyExercise(): ProgramExerciseDraft {
-  return { name: "", sets: 0, repMin: 0, repMax: 0, restSeconds: null, increment: null, startWeight: null, weightUnit: "", notes: "", setTargets: null, supersetGroup: null };
+  return { name: "", sets: 0, repMin: 0, repMax: 0, restSeconds: null, increment: null, startWeight: null, weightUnit: "", notes: "", setTargets: null, alternates: [], supersetGroup: null };
 }
 
 /** The other exercises of the day in the same superset (Phase 4.1). */
@@ -149,9 +150,18 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
   const [reason, setReason] = useState("");
   const [needsReason, setNeedsReason] = useState(Boolean(replacing));
   const fileRef = useRef<HTMLInputElement>(null);
-  const [view, setView] = useState<{ level: "overview" } | { level: "day"; di: number } | { level: "exercise"; di: number; ei: number }>({
-    level: "overview",
-  });
+  // Review (Phase 4.3): days and exercises open and close in place; names change only through ✏️.
+  const [openDays, setOpenDays] = useState<Set<number>>(new Set());
+  const [openEx, setOpenEx] = useState<Set<string>>(new Set());
+  const [renaming, setRenaming] = useState<{ kind: "program" } | { kind: "day"; di: number } | null>(null);
+  const [renameText, setRenameText] = useState("");
+  const [picker, setPicker] = useState<
+    { kind: "swap"; di: number; ei: number } | { kind: "option"; di: number; ei: number } | { kind: "add"; di: number } | null
+  >(null);
+  const showExercise = (di: number, ei: number) => {
+    setOpenDays((o) => new Set(o).add(di));
+    setOpenEx((o) => new Set(o).add(`${di}:${ei}`));
+  };
   // Bumped when a plan is read or cleared, so an old Undo can't touch a new plan.
   const draftGen = useRef(0);
   const [confirm, setConfirm] = useState<{ kind: "remove"; di: number; ei: number } | { kind: "startOver" } | null>(null);
@@ -163,7 +173,8 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
     setDraft((d) =>
       d ? { ...d, days: d.days.map((x, j) => (j === di ? { ...x, exercises: x.exercises.filter((_, k) => k !== ei) } : x)) } : d
     );
-    setView({ level: "day", di });
+    // Exercise positions shift: close the day's open exercises.
+    setOpenEx((o) => new Set(Array.from(o).filter((k) => !k.startsWith(`${di}:`))));
     const gen = draftGen.current;
     toast(`Removed ${removed.name || "exercise"}`, {
       duration: 6000,
@@ -171,7 +182,7 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
         label: "Undo",
         onClick: () => {
           if (draftGen.current !== gen) return;
-          setView({ level: "day", di });
+          setOpenEx((o) => new Set(Array.from(o).filter((k) => !k.startsWith(`${di}:`))));
           setDraft((d) =>
             d
               ? {
@@ -268,7 +279,8 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
         readIdRef.current = id;
         draftGen.current += 1;
         setDraft(body.draft);
-        setView({ level: "overview" });
+        setOpenDays(new Set());
+        setOpenEx(new Set());
         setWeeks("");
         toast.success("Your plan is ready to review.", { id: `read-${id}` });
       } else if (body.status === "failed" && id) {
@@ -323,10 +335,6 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
         : d
     );
   }
-  const optNum = (v: string) => {
-    const n = Number(v);
-    return v.trim() === "" || !Number.isFinite(n) ? null : n;
-  };
 
   async function save() {
     if (!draft) return;
@@ -359,7 +367,7 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
             ? `Check the sets of ${bad.name}: reps 1–100, weight 0–2000 or blank.`
             : `Set the sets and rep range for ${bad.name} (reps 1–100).`
         );
-        setView({ level: "exercise", di: draft.days.indexOf(d), ei: d.exercises.indexOf(bad) });
+        showExercise(draft.days.indexOf(d), d.exercises.indexOf(bad));
         return;
       }
     }
@@ -488,7 +496,8 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
         if (c?.kind === "startOver") {
           draftGen.current += 1;
           setDraft(null);
-          setView({ level: "overview" });
+          setOpenDays(new Set());
+          setOpenEx(new Set());
           // Forget this read too, so it doesn't come back on the next visit.
           const id = readIdRef.current;
           readIdRef.current = null;
@@ -498,57 +507,109 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
     />
   );
 
-  // ---- Review: program overview → one day → one exercise (Phase 3.11) ----
+  // ---- Review (Phase 4.3): days and exercises as dropdowns, no typing unless you tap ✏️ ----
   const unitOptions = ["", "lbs", "kg"];
-  const cell = "h-10 w-full rounded-md border border-border bg-transparent px-2 text-center text-base text-foreground";
+  const toggle = <T,>(set: Set<T>, v: T) => {
+    const next = new Set(set);
+    if (next.has(v)) next.delete(v);
+    else next.add(v);
+    return next;
+  };
+  const chevron = (open: boolean) => (
+    <span className="shrink-0 text-muted-foreground" aria-hidden>
+      {open ? "▾" : "▸"}
+    </span>
+  );
+  const pencil = (label: string, onClick: () => void) => (
+    <button type="button" className="shrink-0 px-1 text-base" aria-label={label} onClick={onClick}>
+      ✏️
+    </button>
+  );
+  const renameBox = (label: string, onDone: () => void) => (
+    <div className="flex items-center gap-2">
+      <input
+        className={input}
+        aria-label={label}
+        autoFocus
+        maxLength={80}
+        value={renameText}
+        onChange={(e) => setRenameText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") onDone();
+          if (e.key === "Escape") setRenaming(null);
+        }}
+      />
+      <Button type="button" size="sm" onClick={onDone}>
+        Done
+      </Button>
+    </div>
+  );
 
-  if (view.level === "exercise") {
-    const day = draft.days[view.di];
-    const e = day?.exercises[view.ei];
-    if (!day || !e) {
-      setView({ level: "overview" });
-      return null;
-    }
+  function exerciseBody(di: number, ei: number, e: ProgramExerciseDraft, day: ProgramDraft["days"][number]) {
     const perSet = Boolean(e.setTargets);
     const targets = e.setTargets ?? [];
-    const setTargets = (next: { reps: number; weight: number | null }[]) => patchEx(view.di, view.ei, { setTargets: next });
+    const setTargets = (next: { reps: number; weight: number | null }[]) => patchEx(di, ei, { setTargets: next });
     const entered = targets.map((t) => t.reps).filter((r) => r > 0);
+    const partners = partnersOf(day.exercises, ei);
     return (
-      <div className="supp-card space-y-4" style={{ margin: 16 }} data-tour="workout-program">
-        <button type="button" className="text-sm text-muted-foreground" onClick={() => setView({ level: "day", di: view.di })}>
-          ‹ {day.name || `Day ${view.di + 1}`}
-        </button>
-        <label className="block space-y-1">
-          <span className="text-xs text-muted-foreground">Exercise</span>
-          <input className={input} value={e.name} onChange={(ev) => patchEx(view.di, view.ei, { name: ev.target.value })} />
-        </label>
+      <div className="space-y-4 px-3 pb-3">
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="outline" onClick={() => setPicker({ kind: "swap", di, ei })}>
+            ✏️ Change exercise
+          </Button>
+          <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => setConfirm({ kind: "remove", di, ei })}>
+            🗑 Remove
+          </Button>
+        </div>
+
+        <div className="space-y-1">
+          <p className="text-xs text-muted-foreground">Weekly options (pick one each week)</p>
+          <div className="flex flex-wrap gap-2">
+            <span className="rounded-full border border-[var(--accent)] px-3 py-1 text-xs text-foreground">{e.name}</span>
+            {e.alternates.map((a) => (
+              <span key={a} className="flex items-center gap-1 rounded-full border border-border px-3 py-1 text-xs text-foreground">
+                {a}
+                <button
+                  type="button"
+                  aria-label={`Remove option ${a}`}
+                  className="text-muted-foreground"
+                  onClick={() => patchEx(di, ei, { alternates: e.alternates.filter((x) => x !== a) })}
+                >
+                  ✕
+                </button>
+              </span>
+            ))}
+            {e.alternates.length < 4 ? (
+              <button type="button" className="rounded-full border border-dashed border-border px-3 py-1 text-xs text-[var(--accent)]" onClick={() => setPicker({ kind: "option", di, ei })}>
+                + Add option
+              </button>
+            ) : null}
+          </div>
+        </div>
+
         <label className="block space-y-1">
           <span className="text-xs text-muted-foreground">Superset with</span>
           <select
             className={input}
             aria-label="Superset with"
-            value={String(partnersOf(day.exercises, view.ei)[0] ?? "")}
+            value={String(partners[0] ?? "")}
             onChange={(ev) => {
               const j = ev.target.value === "" ? null : Number(ev.target.value);
-              patchDay(view.di, { exercises: linkSuperset(day.exercises, view.ei, j) });
+              patchDay(di, { exercises: linkSuperset(day.exercises, ei, j) });
             }}
           >
             <option value="">None: done on its own</option>
             {day.exercises.map((o, k) =>
-              k === view.ei ? null : (
+              k === ei ? null : (
                 <option key={k} value={k}>
                   {o.name || `Exercise ${k + 1}`}
                 </option>
               )
             )}
           </select>
-          {partnersOf(day.exercises, view.ei).length ? (
+          {partners.length ? (
             <span className="block text-xs text-muted-foreground">
-              Done back to back with{" "}
-              {partnersOf(day.exercises, view.ei)
-                .map((k) => day.exercises[k]?.name || `Exercise ${k + 1}`)
-                .join(" and ")}
-              , resting after each round.
+              Done back to back with {partners.map((k) => day.exercises[k]?.name || `Exercise ${k + 1}`).join(" and ")}, resting after each round.
             </span>
           ) : null}
         </label>
@@ -561,7 +622,7 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
             aria-pressed={!perSet}
             onClick={() =>
               perSet &&
-              patchEx(view.di, view.ei, {
+              patchEx(di, ei, {
                 setTargets: null,
                 // Keep what was entered: the number of sets and the rep range.
                 sets: targets.length,
@@ -579,9 +640,8 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
             aria-pressed={perSet}
             onClick={() =>
               !perSet &&
-              patchEx(view.di, view.ei, {
-                // Start from what's there: one row per set at the top of the range.
-                // Blank reps (0) unless the plan already had them: nothing is made up.
+              patchEx(di, ei, {
+                // One row per set at the top of the range; blank reps (0) unless the plan had them.
                 setTargets: Array.from({ length: Math.max(1, e.sets || 1) }, () => ({ reps: e.repMax || 0, weight: e.startWeight })),
               })
             }
@@ -592,7 +652,7 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
 
         {perSet ? (
           <div className="space-y-2">
-            <div className="grid grid-cols-[2.5rem_1fr_1fr_2rem] items-center gap-2 text-xs text-muted-foreground">
+            <div className="grid grid-cols-[1.5rem_1fr_1fr_1.5rem] items-center gap-2 text-xs text-muted-foreground">
               <span>Set</span>
               <span>Reps</span>
               <span>Weight{e.weightUnit ? ` (${e.weightUnit})` : ""}</span>
@@ -600,20 +660,22 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
               {targets.map((t, i) => (
                 <div key={i} className="contents">
                   <span className="text-sm text-foreground">{i + 1}</span>
-                  <input
-                    className={cell}
-                    inputMode="numeric"
-                    aria-label={`Set ${i + 1} reps`}
-                    value={t.reps || ""}
-                    onChange={(ev) => setTargets(targets.map((x, k) => (k === i ? { ...x, reps: Number(ev.target.value) || 0 } : x)))}
+                  <NumberStepper
+                    ariaLabel={`set ${i + 1} reps`}
+                    value={t.reps || null}
+                    min={1}
+                    max={100}
+                    allowEmpty
+                    onChange={(v) => setTargets(targets.map((x, k) => (k === i ? { ...x, reps: v ?? 0 } : x)))}
                   />
-                  <input
-                    className={cell}
-                    inputMode="decimal"
-                    aria-label={`Set ${i + 1} weight`}
-                    placeholder="—"
-                    value={t.weight ?? ""}
-                    onChange={(ev) => setTargets(targets.map((x, k) => (k === i ? { ...x, weight: optNum(ev.target.value) } : x)))}
+                  <NumberStepper
+                    ariaLabel={`set ${i + 1} weight`}
+                    value={t.weight}
+                    step={5}
+                    max={2000}
+                    decimal
+                    allowEmpty
+                    onChange={(v) => setTargets(targets.map((x, k) => (k === i ? { ...x, weight: v } : x)))}
                   />
                   <button
                     type="button"
@@ -639,37 +701,33 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
           </div>
         ) : (
           <div className="grid grid-cols-3 gap-2">
-            <label className="space-y-1">
+            <div className="space-y-1">
               <span className="text-xs text-muted-foreground">Sets</span>
-              <input className={cell} inputMode="numeric" value={e.sets || ""} onChange={(ev) => patchEx(view.di, view.ei, { sets: Number(ev.target.value) || 0 })} />
-            </label>
-            <label className="space-y-1">
+              <NumberStepper ariaLabel="sets" value={e.sets || null} min={1} max={20} allowEmpty onChange={(v) => patchEx(di, ei, { sets: v ?? 0 })} />
+            </div>
+            <div className="space-y-1">
               <span className="text-xs text-muted-foreground">Reps from</span>
-              <input className={cell} inputMode="numeric" value={e.repMin || ""} onChange={(ev) => patchEx(view.di, view.ei, { repMin: Number(ev.target.value) || 0 })} />
-            </label>
-            <label className="space-y-1">
+              <NumberStepper ariaLabel="reps from" value={e.repMin || null} min={1} max={100} allowEmpty onChange={(v) => patchEx(di, ei, { repMin: v ?? 0 })} />
+            </div>
+            <div className="space-y-1">
               <span className="text-xs text-muted-foreground">Reps to</span>
-              <input className={cell} inputMode="numeric" value={e.repMax || ""} onChange={(ev) => patchEx(view.di, view.ei, { repMax: Number(ev.target.value) || 0 })} />
-            </label>
+              <NumberStepper ariaLabel="reps to" value={e.repMax || null} min={1} max={100} allowEmpty onChange={(v) => patchEx(di, ei, { repMax: v ?? 0 })} />
+            </div>
           </div>
         )}
 
         <div className="grid grid-cols-3 gap-2">
-          <label className="space-y-1">
+          <div className="space-y-1">
             <span className="text-xs text-muted-foreground">Rest (sec)</span>
-            <input className={cell} inputMode="numeric" value={e.restSeconds ?? ""} onChange={(ev) => patchEx(view.di, view.ei, { restSeconds: optNum(ev.target.value) })} />
-          </label>
-          <label className="space-y-1">
+            <NumberStepper ariaLabel="rest seconds" value={e.restSeconds} step={15} max={1800} allowEmpty onChange={(v) => patchEx(di, ei, { restSeconds: v })} />
+          </div>
+          <div className="space-y-1">
             <span className="text-xs text-muted-foreground">Add weight</span>
-            <input className={cell} inputMode="decimal" value={e.increment ?? ""} onChange={(ev) => patchEx(view.di, view.ei, { increment: optNum(ev.target.value) })} />
-          </label>
+            <NumberStepper ariaLabel="weight to add" value={e.increment} step={2.5} min={0} max={100} decimal allowEmpty onChange={(v) => patchEx(di, ei, { increment: v || null })} />
+          </div>
           <label className="space-y-1">
             <span className="text-xs text-muted-foreground">Unit</span>
-            <select
-              className={cell}
-              value={e.weightUnit}
-              onChange={(ev) => patchEx(view.di, view.ei, { weightUnit: ev.target.value })}
-            >
+            <select className={`${input} h-10`} value={e.weightUnit} onChange={(ev) => patchEx(di, ei, { weightUnit: ev.target.value })}>
               <option value="">—</option>
               <option value="lbs">lbs</option>
               <option value="kg">kg</option>
@@ -678,90 +736,87 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
           </label>
         </div>
         <p className="text-xs text-muted-foreground">
-          {perSet
-            ? "Add weight: added to every set once you hit each set's reps."
-            : "Add weight: added once every set reaches the top of the rep range."}
+          {perSet ? "Add weight: added to every set once you hit each set's reps." : "Add weight: added once every set reaches the top of the rep range."}
         </p>
-        <p className="rounded-lg bg-[var(--surface2)] px-3 py-2 text-sm text-foreground">
-          {exerciseSummary({ ...e, setTargets: e.setTargets })}
-        </p>
-
-        <Button type="button" variant="ghost" className="text-destructive" onClick={() => setConfirm({ kind: "remove", di: view.di, ei: view.ei })}>
-          🗑 Remove exercise
-        </Button>
-        {confirmDialog}
+        {e.notes ? <p className="text-xs text-muted-foreground">Note: {e.notes}</p> : null}
       </div>
     );
   }
 
-  if (view.level === "day") {
-    const d = draft.days[view.di];
-    if (!d) {
-      setView({ level: "overview" });
-      return null;
+  const pickerFor = (() => {
+    if (!picker) return null;
+    const day = draft.days[picker.di];
+    if (!day) return null;
+    const names = day.exercises.map((x) => x.name).filter(Boolean);
+    if (picker.kind === "add") {
+      return (
+        <ExercisePicker
+          open
+          title={`Add to ${day.name || `Day ${picker.di + 1}`}`}
+          purpose="add"
+          anchor={day.name || `Day ${picker.di + 1}`}
+          focus={day.focus || undefined}
+          dayExercises={names}
+          confirmLabel="Add exercise"
+          onCancel={() => setPicker(null)}
+          onPick={(x) => {
+            const ei = day.exercises.length;
+            patchDay(picker.di, { exercises: [...day.exercises, { ...emptyExercise(), name: x.name, weightUnit: day.exercises[0]?.weightUnit ?? "" }] });
+            setPicker(null);
+            showExercise(picker.di, ei);
+            return true;
+          }}
+        />
+      );
     }
+    const e = day.exercises[picker.ei];
+    if (!e) return null;
     return (
-      <div className="supp-card space-y-3" style={{ margin: 16 }} data-tour="workout-program">
-        <button type="button" className="text-sm text-muted-foreground" onClick={() => setView({ level: "overview" })}>
-          ‹ All days
-        </button>
-        <div className="flex items-center gap-2">
-          <input className={input} aria-label="Day name" value={d.name} onChange={(e) => patchDay(view.di, { name: e.target.value })} />
-          <label className="flex items-center gap-1 text-xs text-muted-foreground">
-            <input type="checkbox" checked={d.isRest} onChange={(e) => patchDay(view.di, { isRest: e.target.checked })} />
-            Rest day
-          </label>
-        </div>
-        {d.isRest ? (
-          <p className="text-sm text-muted-foreground">Rest day: nothing to log.</p>
-        ) : (
-          <>
-            {d.exercises.map((e, ei) => (
-              <button
-                key={ei}
-                type="button"
-                className="block w-full rounded-xl border border-border p-3 text-left"
-                onClick={() => setView({ level: "exercise", di: view.di, ei })}
-              >
-                <span className="block text-sm font-semibold text-foreground">{e.name || "New exercise"} ›</span>
-                <span className="block text-xs text-muted-foreground">
-                  {e.setTargets || e.sets ? exerciseSummary(e) : "Not set up yet: tap to add sets and reps"}
-                </span>
-                {partnersOf(d.exercises, ei).length ? (
-                  <span className="block text-xs text-[var(--accent)]">
-                    ⛓ Superset with {partnersOf(d.exercises, ei).map((k) => d.exercises[k]?.name || `Exercise ${k + 1}`).join(", ")}
-                  </span>
-                ) : null}
-              </button>
-            ))}
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                patchDay(view.di, { exercises: [...d.exercises, emptyExercise()] });
-                setView({ level: "exercise", di: view.di, ei: d.exercises.length });
-              }}
-            >
-              + Add exercise
-            </Button>
-          </>
-        )}
-      </div>
+      <ExercisePicker
+        open
+        title={picker.kind === "swap" ? `Change ${e.name}` : `Another option for ${e.name}`}
+        subtitle={picker.kind === "swap" ? "Sets, reps and weights stay as they are." : "You'll pick one of the options each week."}
+        purpose="swap"
+        anchor={e.name}
+        dayExercises={picker.kind === "swap" ? names.filter((n) => n !== e.name) : [...names, ...e.alternates]}
+        confirmLabel={picker.kind === "swap" ? "Use this exercise" : "Add option"}
+        onCancel={() => setPicker(null)}
+        onPick={(x) => {
+          if (picker.kind === "swap") patchEx(picker.di, picker.ei, { name: x.name, alternates: e.alternates.filter((a) => a !== x.name) });
+          else if (x.name !== e.name && !e.alternates.includes(x.name)) patchEx(picker.di, picker.ei, { alternates: [...e.alternates, x.name].slice(0, 4) });
+          setPicker(null);
+          return true;
+        }}
+      />
     );
-  }
+  })();
 
   return (
     <div className="supp-card space-y-4" style={{ margin: 16 }} data-tour="workout-program">
       <h2 className="text-sm font-semibold tracking-wide text-foreground">REVIEW YOUR PROGRAM</h2>
-      <input className={input} aria-label="Program name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+      {renaming?.kind === "program" ? (
+        renameBox("Program name", () => {
+          if (renameText.trim()) setDraft({ ...draft, name: renameText.trim() });
+          setRenaming(null);
+        })
+      ) : (
+        <div className="flex items-center gap-2">
+          <p className="min-w-0 flex-1 text-base font-semibold text-foreground">{draft.name}</p>
+          {pencil("Rename program", () => {
+            setRenameText(draft.name);
+            setRenaming({ kind: "program" });
+          })}
+        </div>
+      )}
 
       <div className="space-y-1">
         <p className="text-sm text-foreground">
           How many weeks? <span className="text-xs text-muted-foreground">(Coach suggests {draft.suggestedWeeks})</span>
         </p>
-        <div className="flex gap-2">
-          <input className={num} aria-label="Weeks" inputMode="numeric" value={weeks} onChange={(e) => setWeeks(e.target.value)} />
+        <div className="flex items-center gap-2">
+          <div className="w-36">
+            <NumberStepper ariaLabel="weeks" value={weeks === "" ? null : Number(weeks)} min={1} max={52} allowEmpty onChange={(v) => setWeeks(v === null ? "" : String(v))} />
+          </div>
           <Button type="button" size="sm" variant="outline" onClick={() => setWeeks(String(draft.suggestedWeeks))}>
             Use {draft.suggestedWeeks}
           </Button>
@@ -770,29 +825,79 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
       </div>
 
       <div className="space-y-2">
-        <p className="text-xs text-muted-foreground">Tap a day to see or change its exercises.</p>
-        {draft.days.map((d, di) => (
-          <button
-            key={di}
-            type="button"
-            className="flex w-full items-center justify-between rounded-xl border border-border p-3 text-left"
-            onClick={() => setView({ level: "day", di })}
-          >
-            <span className="text-sm text-foreground">
-              <span className="text-muted-foreground">Day {di + 1} · </span>
-              {d.name}
-            </span>
-            <span className="text-xs text-muted-foreground">
-              {d.isRest
-                ? "Rest"
-                : (() => {
-                    const n = d.exercises.filter((e) => e.name.trim()).length;
-                    return `${n} exercise${n === 1 ? "" : "s"}`;
-                  })()}{" "}
-              ›
-            </span>
-          </button>
-        ))}
+        <p className="text-xs text-muted-foreground">Tap a day to open it, and an exercise to see its sets.</p>
+        {draft.days.map((d, di) => {
+          const open = openDays.has(di);
+          const n = d.exercises.filter((e) => e.name.trim()).length;
+          return (
+            <div key={di} className="rounded-2xl border border-border">
+              <button type="button" className="flex w-full items-center gap-2 p-3 text-left" aria-expanded={open} onClick={() => setOpenDays((o) => toggle(o, di))}>
+                <span className="min-w-0 flex-1 text-sm text-foreground">
+                  <span className="text-muted-foreground">Day {di + 1} · </span>
+                  {d.name}
+                </span>
+                <span className="text-xs text-muted-foreground">{d.isRest ? "Rest" : `${n} exercise${n === 1 ? "" : "s"}`}</span>
+                {chevron(open)}
+              </button>
+              {open ? (
+                <div className="space-y-2 px-3 pb-3">
+                  {renaming?.kind === "day" && renaming.di === di ? (
+                    renameBox("Day name", () => {
+                      if (renameText.trim()) patchDay(di, { name: renameText.trim() });
+                      setRenaming(null);
+                    })
+                  ) : (
+                    <div className="flex items-center gap-3">
+                      <span className="min-w-0 flex-1 text-xs text-muted-foreground">{d.focus}</span>
+                      {pencil("Rename day", () => {
+                        setRenameText(d.name);
+                        setRenaming({ kind: "day", di });
+                      })}
+                      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <input type="checkbox" role="switch" checked={d.isRest} onChange={(e) => patchDay(di, { isRest: e.target.checked })} />
+                        Rest day
+                      </label>
+                    </div>
+                  )}
+                  {d.isRest ? (
+                    <p className="text-sm text-muted-foreground">Rest day: nothing to log.</p>
+                  ) : (
+                    <>
+                      {d.exercises.map((e, ei) => {
+                        const key = `${di}:${ei}`;
+                        const exOpen = openEx.has(key);
+                        const partners = partnersOf(d.exercises, ei);
+                        return (
+                          <div key={key} className="rounded-xl border border-border">
+                            <button type="button" className="flex w-full items-start gap-2 p-3 text-left" aria-expanded={exOpen} onClick={() => setOpenEx((o) => toggle(o, key))}>
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-sm font-semibold text-foreground">{e.name || "New exercise"}</span>
+                                <span className="block text-xs text-muted-foreground">
+                                  {e.setTargets || e.sets ? exerciseSummary(e) : "Not set up yet: tap to add sets and reps"}
+                                </span>
+                                {e.alternates.length ? <span className="block text-xs text-[var(--accent)]">↔ or {e.alternates.join(" / ")}, week by week</span> : null}
+                                {partners.length ? (
+                                  <span className="block text-xs text-[var(--accent)]">
+                                    ⛓ Superset with {partners.map((k) => d.exercises[k]?.name || `Exercise ${k + 1}`).join(", ")}
+                                  </span>
+                                ) : null}
+                              </span>
+                              {chevron(exOpen)}
+                            </button>
+                            {exOpen ? exerciseBody(di, ei, e, d) : null}
+                          </div>
+                        );
+                      })}
+                      <Button type="button" size="sm" variant="outline" onClick={() => setPicker({ kind: "add", di })}>
+                        + Add exercise
+                      </Button>
+                    </>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
       </div>
 
       {draft.progressionNote ? <p className="text-xs text-muted-foreground">{draft.progressionNote}</p> : null}
@@ -816,6 +921,7 @@ export function ProgramSetup({ onSaved, replacing }: { onSaved: () => void; repl
         </Button>
       </div>
       {confirmDialog}
+      {pickerFor}
     </div>
   );
 }

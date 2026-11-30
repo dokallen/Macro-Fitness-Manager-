@@ -18,6 +18,7 @@ export type PlanExercise = {
   notes: string;
   set_targets: unknown;
   superset_group: number | null;
+  alternates: string[];
 };
 
 /** An exercise as the workout page shows it: from the plan, or added for today only. */
@@ -37,6 +38,8 @@ export type DayExercise = {
   group: string | null;
   /** Added to today's workout only (not in the plan). */
   extra: boolean;
+  /** The versions to pick from each week (Phase 4.3): the plan's name first. One = no choice. */
+  options: string[];
 };
 
 /** Id the page uses for an exercise added for today only. */
@@ -64,6 +67,7 @@ export function dayExercises(plan: readonly PlanExercise[], dayId: string, extra
       setTargets: parseSetTargets(e.set_targets),
       group: e.superset_group === null ? null : `g${e.superset_group}`,
       extra: false,
+      options: [e.name, ...(e.alternates ?? []).filter((a) => a !== e.name)],
     }));
   const groupOf = new Map<string, string | null>(out.map((e) => [e.id, e.group]));
   for (const x of extras) {
@@ -88,9 +92,28 @@ export function dayExercises(plan: readonly PlanExercise[], dayId: string, extra
       setTargets: null,
       group,
       extra: true,
+      options: [x.name],
     });
   }
   return out.map((e) => ({ ...e, group: groupOf.get(e.id) ?? null }));
+}
+
+/**
+ * The version of an exercise to do this program week (Phase 4.3): the one
+ * locked in for the week, else the one picked on screen, else the next one
+ * after last week's (the plan says to switch week to week), else the first.
+ */
+export function weekChoice(
+  options: readonly string[],
+  locked: string | undefined,
+  picked: string | undefined,
+  lastWeek: string | undefined
+): string {
+  if (locked) return locked;
+  if (picked && options.includes(picked)) return picked;
+  const i = lastWeek ? options.indexOf(lastWeek) : -1;
+  if (i >= 0 && options.length > 1) return options[(i + 1) % options.length]!;
+  return options[0] ?? "";
 }
 
 /** The plan exercise an added exercise ultimately hangs off (following added-under-added). */

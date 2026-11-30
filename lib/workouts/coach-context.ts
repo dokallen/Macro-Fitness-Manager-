@@ -40,6 +40,8 @@ export type CoachProgram = {
       setTargets?: { reps: number; weight: number | null }[] | null;
       /** Same number on a day = one superset (Phase 4.1). */
       supersetGroup?: number | null;
+      /** Versions picked week by week (Phase 4.3). */
+      alternates?: string[];
     }[];
   }[];
 };
@@ -107,7 +109,9 @@ export function buildWorkoutCoachContext(input: {
                 : `${e.sets}x${reps(e.repMin, e.repMax)}`
             }${e.restSeconds ? ` rest ${e.restSeconds}s` : ""}${
               e.increment ? ` +${e.increment}${e.unit ? ` ${e.unit}` : ""}` : ""
-            }${e.supersetGroup ? ` [superset ${e.supersetGroup}]` : ""}`
+            }${e.supersetGroup ? ` [superset ${e.supersetGroup}]` : ""}${
+              e.alternates?.length ? ` (or ${e.alternates.map(q).join(" / ")}, picked week by week)` : ""
+            }`
         )
         .join("; ");
       lines.push(`  Day ${d.position} ${q(d.name)}: ${ex || "(no exercises)"}`);
@@ -187,7 +191,7 @@ export async function loadWorkoutCoachContext(
     const { data: exs, error: eErr } = ids.length
       ? await supabase
           .from("workout_program_exercises")
-          .select("day_id, position, name, target_sets, rep_min, rep_max, rest_seconds, increment, weight_unit, set_targets, superset_group")
+          .select("day_id, position, name, target_sets, rep_min, rep_max, rest_seconds, increment, weight_unit, set_targets, superset_group, alternates")
           .in("day_id", ids)
           .order("position")
       : { data: [], error: null };
@@ -214,6 +218,7 @@ export async function loadWorkoutCoachContext(
             unit: e.weight_unit,
             setTargets: parseSetTargets(e.set_targets),
             supersetGroup: e.superset_group,
+            alternates: e.alternates,
           })),
       })),
     };

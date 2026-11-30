@@ -135,6 +135,7 @@ export async function POST(req: Request) {
           weight_unit: e.weightUnit,
           notes: e.notes,
           superset_group: e.supersetGroup,
+          alternates: e.alternates,
         }))
   );
   if (exercises.length) {

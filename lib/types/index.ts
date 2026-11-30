@@ -143,6 +143,38 @@ export type Database = {
           },
         ]
       }
+      exercise_suggestions: {
+        Row: {
+          anchor_key: string
+          created_at: string
+          purpose: string
+          suggestions: Json
+          user_id: string
+        }
+        Insert: {
+          anchor_key: string
+          created_at?: string
+          purpose: string
+          suggestions: Json
+          user_id: string
+        }
+        Update: {
+          anchor_key?: string
+          created_at?: string
+          purpose?: string
+          suggestions?: Json
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "exercise_suggestions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       food_log_macros: {
         Row: {
           food_log_id: string
@@ -515,6 +547,45 @@ export type Database = {
         }
         Relationships: []
       }
+      workout_exercise_choices: {
+        Row: {
+          choice: string
+          created_at: string
+          program_exercise_id: string
+          program_week: number
+          user_id: string
+        }
+        Insert: {
+          choice: string
+          created_at?: string
+          program_exercise_id: string
+          program_week: number
+          user_id: string
+        }
+        Update: {
+          choice?: string
+          created_at?: string
+          program_exercise_id?: string
+          program_week?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workout_exercise_choices_program_exercise_id_fkey"
+            columns: ["program_exercise_id"]
+            isOneToOne: false
+            referencedRelation: "workout_program_exercises"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "workout_exercise_choices_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       workout_program_days: {
         Row: {
           focus: string
@@ -552,6 +623,7 @@ export type Database = {
       }
       workout_program_exercises: {
         Row: {
+          alternates: string[]
           day_id: string
           id: string
           increment: number | null
@@ -568,6 +640,7 @@ export type Database = {
           weight_unit: string
         }
         Insert: {
+          alternates?: string[]
           day_id: string
           id?: string
           increment?: number | null
@@ -584,6 +657,7 @@ export type Database = {
           weight_unit?: string
         }
         Update: {
+          alternates?: string[]
           day_id?: string
           id?: string
           increment?: number | null

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { AddSupersetDialog, type NewSuperset } from "@/components/workout/program/AddSupersetDialog";
+import { ExercisePicker } from "@/components/workout/program/ExercisePicker";
 import { ExerciseVideoLink } from "@/components/workout/program/ExerciseVideo";
 import { ProgramSetup } from "@/components/workout/program/ProgramSetup";
 import { RestTimer } from "@/components/workout/program/RestTimer";
@@ -12,7 +12,7 @@ import { WeeklyGoalPicker } from "@/components/workout/program/WeeklyGoal";
 import { localDateString } from "@/lib/coach-actions/dates";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import type { Json } from "@/lib/types";
-import { dayExercises, planAnchor, type DayExercise, type PlanExercise } from "@/lib/workouts/day-view";
+import { dayExercises, planAnchor, weekChoice, type DayExercise, type PlanExercise } from "@/lib/workouts/day-view";
 import { exerciseSummary } from "@/lib/workouts/exercise-summary";
 import { suggestNext } from "@/lib/workouts/progression";
 import { buildRecords, recordFor } from "@/lib/workouts/records";
@@ -39,10 +39,20 @@ type TodaySet = {
   notes: string;
 };
 type Draft = { weight?: string; reps?: string; notes?: string };
+type NewSuperset = { name: string; sets: number; reps: number; weight: number | null; keepInPlan: boolean };
+/** Weekly versions (Phase 4.3), by plan exercise id: locked this week, picked on screen, done last week. */
+type Choices = { locked: Record<string, string>; picked: Record<string, string>; lastWeek: Record<string, string> };
+
+/** Shows each exercise under the version chosen for this week. */
+function withChoices(list: DayExercise[], c: Choices): DayExercise[] {
+  return list.map((e) =>
+    e.options.length > 1 ? { ...e, name: weekChoice(e.options, c.locked[e.id], c.picked[e.id], c.lastWeek[e.id]) } : e
+  );
+}
 
 const HISTORY_SESSIONS = 300;
 const EXERCISE_COLUMNS =
-  "id, day_id, position, name, target_sets, rep_min, rep_max, rest_seconds, increment, start_weight, weight_unit, notes, set_targets, superset_group";
+  "id, day_id, position, name, target_sets, rep_min, rep_max, rest_seconds, increment, start_weight, weight_unit, notes, set_targets, superset_group, alternates";
 const cell =
   "h-9 w-full min-w-0 rounded-md border border-border bg-transparent px-1 text-center text-base font-semibold text-foreground placeholder:font-normal placeholder:text-muted-foreground";
 
@@ -122,6 +132,10 @@ export function ProgramWorkout() {
   const [rest, setRest] = useState<{ signal: number; seconds: number | null }>({ signal: 0, seconds: null });
   const [busy, setBusy] = useState(false);
   const [replacing, setReplacing] = useState(false);
+  const [choices, setChoices] = useState<Choices>({ locked: {}, picked: {}, lastWeek: {} });
+  const [programWeek, setProgramWeek] = useState(1);
+  /** Versions locked by a set logged in this visit: deleting that set unlocks it again. */
+  const lockedToday = useRef(new Set<string>());
   /** A new plan being read (or ready) in the background while this program runs (Phase 4.2). */
   const [pendingRead, setPendingRead] = useState<"reading" | "ready" | null>(null);
   const [goal, setGoal] = useState<number | null>(null);
@@ -188,6 +202,27 @@ export function ProgramWorkout() {
         : { data: [] as PlanExercise[] };
       const exs: PlanExercise[] = exRows ?? [];
       setExercises(exs);
+      const todayYmd = localDateString(new Date(), tz());
+      const week = Math.max(1, Math.floor(daysBetween(prog.start_date, todayYmd) / 7) + 1);
+      setProgramWeek(week);
+      // Which version of each exercise was done this week and last week.
+      const withOptions = exs.filter((e) => (e.alternates ?? []).length > 0).map((e) => e.id);
+      const { data: choiceRows } = withOptions.length
+        ? await supabase
+            .from("workout_exercise_choices")
+            .select("program_exercise_id, program_week, choice")
+            .eq("user_id", user.id)
+            .in("program_exercise_id", withOptions)
+            .lte("program_week", week)
+            .order("program_week", { ascending: false })
+        : { data: [] as { program_exercise_id: string; program_week: number; choice: string }[] };
+      const loaded: Choices = { locked: {}, picked: {}, lastWeek: {} };
+      // Newest first: this week's locks, then the most recent earlier week (weeks can be skipped).
+      for (const r of choiceRows ?? []) {
+        if (r.program_week === week) loaded.locked[r.program_exercise_id] = r.choice;
+        else loaded.lastWeek[r.program_exercise_id] ??= r.choice;
+      }
+      const unsavedLocks: { id: string; choice: string }[] = [];
 
       const { data: sessions } = await supabase
         .from("workout_sessions")
@@ -231,14 +266,23 @@ export function ProgramWorkout() {
         // Resume today's workout.
         setTodaySessionId(lastProgramSession.id);
         resumedExtras = parseExtras(lastProgramSession.extra_exercises);
-        // Saved sets have only a name: match each to the first exercise of that name on the day.
+        // Saved sets have only a name: match each to the exercise with that name (or option) on the day.
         const onDay = dayExercises(exs, lastDay.id, resumedExtras);
         // Two exercises with the same name: each set goes to the first one without that set number yet.
         const taken = new Set<string>();
         const slotFor = (name: string, n: number) => {
-          const same = onDay.filter((e) => e.name === name);
+          // An exercise with exactly that name first, then one that has it as a weekly version.
+          const exact = onDay.filter((e) => e.name === name);
+          const same = exact.length ? exact : onDay.filter((e) => e.options.includes(name));
           const pick = same.find((e) => !taken.has(`${e.id}:${n}`)) ?? same[0];
-          if (pick) taken.add(`${pick.id}:${n}`);
+          if (pick) {
+            taken.add(`${pick.id}:${n}`);
+            // A set logged under a version locks it for the week; save the lock if it went missing.
+            if (pick.options.length > 1 && !pick.extra && !loaded.locked[pick.id]) {
+              loaded.locked[pick.id] = name;
+              unsavedLocks.push({ id: pick.id, choice: name });
+            }
+          }
           return pick?.id ?? "";
         };
         resumedSets = (lastProgramSession.workout_sets ?? [])
@@ -261,6 +305,13 @@ export function ProgramWorkout() {
         );
         activeDay = ds.find((d) => d.position === pos)?.id ?? ds[0]?.id ?? null;
         if (activeDay) resumedExtras = readPending(pendingKey(user.id, activeDay, today));
+      }
+      setChoices(loaded);
+      if (unsavedLocks.length) {
+        void supabase.from("workout_exercise_choices").upsert(
+          unsavedLocks.map((l) => ({ user_id: user.id, program_exercise_id: l.id, program_week: week, choice: l.choice })),
+          { onConflict: "program_exercise_id,program_week", ignoreDuplicates: true }
+        );
       }
       setTodaySets(resumedSets);
       putExtras(resumedExtras);
@@ -291,10 +342,9 @@ export function ProgramWorkout() {
   }, [pendingRead, replacing]);
 
   const day = days.find((d) => d.id === dayId) ?? null;
-  const todayExercises = useMemo(() => (dayId ? dayExercises(exercises, dayId, extras) : []), [exercises, dayId, extras]);
-  const myExerciseNames = useMemo(
-    () => Array.from(new Set([...exercises.map((e) => e.name), ...history.map((h) => h.exerciseName)])),
-    [exercises, history]
+  const todayExercises = useMemo(
+    () => (dayId ? withChoices(dayExercises(exercises, dayId, extras), choices) : []),
+    [exercises, dayId, extras, choices]
   );
 
   async function ensureSession(): Promise<string | null> {
@@ -361,6 +411,18 @@ export function ProgramWorkout() {
         if (!todaySets.length) await dropEmptySession(sid);
         return;
       }
+      // The first set logged locks this week's version of the exercise.
+      if (ex.options.length > 1 && !ex.extra && !choices.locked[ex.id]) {
+        lockedToday.current.add(ex.id);
+        setChoices((c) => ({ ...c, locked: { ...c.locked, [ex.id]: ex.name } }));
+        const { error: choiceErr } = await supabase
+          .from("workout_exercise_choices")
+          .upsert(
+            { user_id: userId, program_exercise_id: ex.id, program_week: programWeek, choice: ex.name },
+            { onConflict: "program_exercise_id,program_week", ignoreDuplicates: true }
+          );
+        if (choiceErr) console.error("Couldn't save this week's version", choiceErr.message);
+      }
       const before = todaySets.filter((s) => s.exerciseName === ex.name);
       const pr = recordFor({ reps, weight }, recordsFor(ex.name, before));
       const next = [...todaySets, { id: data.id, exerciseId: ex.id, exerciseName: ex.name, setNumber, reps, weight, notes }];
@@ -404,6 +466,20 @@ export function ProgramWorkout() {
       if (error) return void toast.error(error.message);
       const left = todaySets.filter((x) => x.id !== s.id);
       setTodaySets(left);
+      // The set that locked this week's version is gone: the version can be changed again.
+      if (lockedToday.current.has(s.exerciseId) && !left.some((x) => x.exerciseId === s.exerciseId)) {
+        lockedToday.current.delete(s.exerciseId);
+        await supabase
+          .from("workout_exercise_choices")
+          .delete()
+          .eq("program_exercise_id", s.exerciseId)
+          .eq("program_week", programWeek);
+        setChoices((c) => {
+          const locked = { ...c.locked };
+          delete locked[s.exerciseId];
+          return { ...c, locked };
+        });
+      }
       if (!left.length && todaySessionId) await dropEmptySession(todaySessionId);
     } finally {
       setBusy(false);
@@ -413,7 +489,8 @@ export function ProgramWorkout() {
   /** "+ Add superset": into the plan (default) or into today's workout only. */
   async function addSuperset(anchor: DayExercise, x: NewSuperset): Promise<boolean> {
     if (!dayId || !userId) return false;
-    if (todayExercises.some((e) => normalizeExerciseName(e.name) === normalizeExerciseName(x.name))) {
+    const key = normalizeExerciseName(x.name);
+    if (todayExercises.some((e) => e.options.some((o) => normalizeExerciseName(o) === key) || normalizeExerciseName(e.name) === key)) {
       toast.error(`${x.name} is already in today's workout.`);
       return false;
     }
@@ -722,7 +799,7 @@ export function ProgramWorkout() {
               {letter}
             </span>
           ) : null}
-          <ExerciseVideoLink name={ex.name} />
+          <ExerciseVideoLink key={ex.name} name={ex.name} />
           {ex.extra ? <span className="text-[10px] uppercase tracking-wide text-muted-foreground">today only</span> : null}
           {ex.extra && !todaySets.some((s) => s.exerciseId === ex.id) ? (
             <button type="button" className="ml-auto text-xs text-muted-foreground underline" onClick={() => void removeExtra(ex)}>
@@ -730,6 +807,37 @@ export function ProgramWorkout() {
             </button>
           ) : null}
         </div>
+        {ex.options.length > 1 ? (
+          <div className="space-y-1">
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={`This week's version of ${ex.name}`}>
+              {ex.options.map((o) => {
+                const lockedTo = choices.locked[ex.id];
+                const on = o === ex.name;
+                return (
+                  <button
+                    key={o}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    disabled={Boolean(lockedTo) && !on}
+                    className={`rounded-full border px-3 py-1 text-xs ${
+                      on ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-border text-foreground disabled:opacity-40"
+                    }`}
+                    onClick={() => !lockedTo && setChoices((c) => ({ ...c, picked: { ...c.picked, [ex.id]: o } }))}
+                  >
+                    {on && lockedTo ? "🔒 " : ""}
+                    {o}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              {choices.locked[ex.id]
+                ? `Locked for week ${programWeek}. You can switch next week.`
+                : "Pick this week's version. It locks when you log the first set."}
+            </p>
+          </div>
+        ) : null}
         <p className="text-xs text-muted-foreground">
           {exerciseSummary({
             sets: ex.targetSets,
@@ -1012,13 +1120,21 @@ export function ProgramWorkout() {
         );
       })}
 
-      <AddSupersetDialog
+      <ExercisePicker
         open={addFor !== null}
-        anchorName={addFor?.name ?? ""}
-        unit={addFor?.weightUnit ?? ""}
-        myExercises={myExerciseNames}
+        title="Add superset"
+        subtitle={addFor ? `Paired with ${addFor.name}. You go back and forth between them and rest after each round.` : undefined}
+        purpose="superset"
+        anchor={addFor?.name ?? ""}
+        dayExercises={todayExercises.map((e) => e.name)}
+        withSets={{ unit: addFor?.weightUnit ?? "" }}
+        confirmLabel="Add superset"
         onCancel={() => setAddFor(null)}
-        onAdd={(x) => (addFor ? addSuperset(addFor, x) : Promise.resolve(false))}
+        onPick={(x) =>
+          addFor && x.sets !== null && x.reps !== null
+            ? addSuperset(addFor, { name: x.name, sets: x.sets, reps: x.reps, weight: x.weight, keepInPlan: x.keepInPlan })
+            : false
+        }
       />
     </div>
   );
